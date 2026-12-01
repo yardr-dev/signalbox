@@ -143,9 +143,13 @@ export function yardOf(lists: Lists, taken_at: string): Yard {
 // left is what its last session left behind (faults), for a caller that
 // asked for the sessions.
 function beadOf(b: Raw, left: Raw = {}): Raw {
+  // The yard says which beads are worked: a bead a manual group holds for a
+  // person has a session and is not. A yard that sends no word has the
+  // session say it.
+  const working = typeof b.working === "boolean" ? b.working : b.session !== null && b.session !== undefined;
   return pick(b, ["id", "title", "type", "stage", "depot"], {
     // A session at work now is the news, not how the one before it ended.
-    ...(b.session !== null && b.session !== undefined ? pick(b, ["group"], { working: true }) : { ...left, ...pick(b, ["group"]), working: false }),
+    ...(working ? pick(b, ["group"], { working: true }) : { ...left, ...pick(b, ["group"]), working: false }),
     ...pick(b, ["hold"]),
     ...pick(b, ["train", "labels", "priority", "created_at"]),
     // The yard's expected arrival and its late mark (design yardr-hrah),
@@ -192,7 +196,8 @@ function lateOf(value: unknown): Raw | undefined {
 export function cardOf(raw: Raw): Detail {
   const bead = record(raw.bead);
   const detail = {
-    bead: { ...beadOf(bead, faults(list(raw.sessions)).get(bead.id)), ...pick(bead, ["status", "updated_at", "body"]) },
+    // The page says whether the bead is worked beside the bead, not in it.
+    bead: { ...beadOf({ ...bead, working: raw.working }, faults(list(raw.sessions)).get(bead.id)), ...pick(bead, ["status", "updated_at", "body"]) },
     notes: list(raw.notes).map((n) => pick(n, ["author", "at", "text"])),
   };
   return detail as unknown as Detail;

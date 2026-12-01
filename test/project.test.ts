@@ -46,7 +46,7 @@ describe("the projection", () => {
 
   test("a bead's last session that ended badly is its fault, with the group it was of", () => {
     const session = (bead: string, state: string, started_at: string, more: Raw = {}): Raw => ({ id: "4wbdbdwypgzzjr5vgfwr", bead, group: "builders", state, started_at, handle: { brief: SECRET }, error: SECRET, ...more });
-    const beads = ["a", "b", "c", "d", "e"].map((n) => ({ id: `signalbox-${n}`, title: n, type: "task", stage: "new", status: "open", depot: "signalbox", priority: 2, created_at: "2099-01-01T00:00:00Z" }));
+    const beads = ["a", "b", "c", "d", "e", "f"].map((n) => ({ id: `signalbox-${n}`, title: n, type: "task", stage: "new", status: "open", depot: "signalbox", priority: 2, created_at: "2099-01-01T00:00:00Z" }));
     const sessions = [
       // Died, and nothing since.
       session("signalbox-a", "done", "2099-01-01T01:00:00Z", { ended_at: "2099-01-01T01:30:00Z" }),
@@ -60,8 +60,14 @@ describe("the projection", () => {
       // Failed, and a session at work on it now.
       session("signalbox-e", "failed", "2099-01-01T02:00:00Z", { ended_at: "2099-01-01T02:30:00Z" }),
       session("signalbox-e", "running", "2099-01-01T03:00:00Z"),
+      // A manual group's claim: the store keeps it as a running session.
+      session("signalbox-f", "running", "2099-01-01T03:00:00Z", { group: "backlog" }),
     ];
+    // e holds a session and the yard sends no working: a yard that says
+    // nothing has the session say it. f holds one too, and the yard says it
+    // is not worked: a manual group's claim is a person's turn.
     beads[4] = { ...beads[4]!, session: "4wbdbdwypgzzjr5vgfwr", group: "builders" } as (typeof beads)[number];
+    beads[5] = { ...beads[5]!, stage: "backlog", session: "4wbdbdwypgzzjr5vgfwr", group: "backlog", working: false } as (typeof beads)[number];
     const yard = yardOf({ ...lists, beads, sessions }, "2099-01-01T04:00:00Z");
     expect(yard.beads.map((b) => [b.id, b.working, b.group, b.fault])).toEqual([
       ["signalbox-a", false, "builders", { kind: "died", at: "2099-01-01T02:30:00Z" }],
@@ -69,6 +75,7 @@ describe("the projection", () => {
       ["signalbox-c", false, undefined, undefined],
       ["signalbox-d", false, undefined, undefined],
       ["signalbox-e", true, "builders", undefined],
+      ["signalbox-f", false, "backlog", undefined],
     ]);
     expect(Object.keys(yard.beads[0]!).sort()).toEqual(["created_at", "depot", "fault", "group", "id", "priority", "stage", "title", "type", "working"]);
   });
@@ -262,6 +269,9 @@ describe("the projection", () => {
     const running = cardOf({ ...primed, sessions: [...failed, session("running", "2099-01-01T03:00:00Z")] }).bead;
     expect(running.working).toBe(true);
     expect(running.fault).toBeUndefined();
+    // A manual group's claim holds a session too: the page says beside the
+    // bead, not in it, that nobody is at work, and the card agrees.
+    expect(cardOf({ ...primed, working: false }).bead.working).toBe(false);
     // Listed as running, though the bead names no session: no fault either.
     expect(cardOf({ ...primed, bead: idle, sessions: [...failed, session("running", "2099-01-01T03:00:00Z")] }).bead.fault).toBeUndefined();
     expect(JSON.stringify(cardOf({ ...primed, bead: { ...idle, body: "" }, sessions: failed }))).not.toMatch(/secret/);
