@@ -32,6 +32,9 @@
       <input id="scrub" type="range" min="0" value="0" step="1000" aria-label="Time of the yard" />
       <output id="clock"></output>
       <output id="event"></output>
+      <!-- The page's views: the yard's picture, and its two drawings (?view=plan, ?view=graph). Last in
+           the bar, and held at its right end when the bar is too narrow for all of it. -->
+      <nav id="views" aria-label="View"><a href="./" data-view="">Yard</a><a href="?view=plan" data-view="plan">Plan</a><a href="?view=graph" data-view="graph">Graph</a></nav>
     </div>
     <!-- The arrivals board: the beads in progress and when they are expected, over the yard. The scene
          keeps running behind it; a close button and Escape close it. -->
@@ -51,6 +54,6 @@
         <tbody id="board-rows"></tbody>
       </table>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

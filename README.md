@@ -24,12 +24,24 @@ Developed in a yardr yard; `.yardr/` holds its flow, roles and merge gate.
     npm run build      # the page as static files in dist/, for any static server
     npm run live       # the page following the yard this machine runs
     npm run check      # types
-    npm test           # the tests of the layout, the replay, the motion, the shunters, the scene, the demo, the serve script and the release script
+    npm test           # the tests of the layout, the replay, the motion, the shunters, the scene, the drawings, the demo, the serve script and the release script
     npm run release -- v1.2.3   # the release archive of that tag, in release/
 
 The page replays a day of one yard from its event log, and follows a yard as
 it runs when the serve script serves it. With no yard behind it, it plays
 the demo: a made-up yard, and the bar says "Demo".
+
+The same yard has two drawings beside the picture, in yardr's own colours
+and type, and the bar's Yard, Plan and Graph go from one to the other.
+`?view=plan` is the yard as a plan of its tracks: a line for each flow, a
+chip for each bead, a siding where a bead waits on you. `?view=graph` is its
+day as a graph: time to the right, a bead's line through its stages. Both
+play the same replay and follow the same yard, and ask the browser for no 3D
+picture. [docs/look.md](docs/look.md#the-drawings) says how they look.
+
+![The demo yard as a plan of its tracks: a line for each flow, a chip for each bead, two beads waiting on a siding](docs/plan.png)
+
+![The demo yard's day as a graph: every bead's line through its stages, the clock at four in the afternoon](docs/graph.png)
 
 ## Following a yard as it runs
 
@@ -79,6 +91,16 @@ page, [docs/code.md](docs/code.md) each of these files at length.
 - `src/board.ts`: builds the arrivals board's rows, the beads in progress and when they are expected, pure.
 - `src/fault.ts`: reports the live page's faults to the script's log.
 - `src/main.ts`: the page: camera, pan and zoom, labels, the card, the bar, the board.
+- `src/boot.ts`: the page's first step: the picture, or the drawing `?view=` names.
+- `src/source.ts`: where a page gets its yard: the serve script, a snapshot's files, or the demo.
+- `src/flat.ts`: a drawing's page: the head, the bar, the card, the feed.
+- `src/plan.ts`: the plan, pure: the columns, the lines, the sidings, a chip for each bead.
+- `src/planview.ts`: draws a plan, and moves its chips from one to the next.
+- `src/graph.ts`: the graph of the day, pure: the rows, and every bead's line through them.
+- `src/graphview.ts`: draws a graph, the clock on it, and the drag that moves the clock.
+- `src/spring.ts`: the spring a chip rides to its place.
+- `src/night.ts`: day or night, as the system or the bar's switch says.
+- `src/dusk.css`: the drawings' colours and type, yardr's own, by night and by day.
 - `test/`: the tests, one file for each of these it tests.
 
 ## Licence

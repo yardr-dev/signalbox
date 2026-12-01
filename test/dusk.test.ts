@@ -1,0 +1,51 @@
+import { expect, test } from "vitest";
+import { readFile } from "node:fs/promises";
+
+const sheet = new TextDecoder().decode(await readFile(new URL("../src/dusk.css", import.meta.url)));
+
+// The colours a rule names: the drawings' by night, and what the day gives
+// the same names.
+function named(rule: string): Record<string, string> {
+  const at = sheet.indexOf(`${rule} {`);
+  const body = sheet.slice(at, sheet.indexOf("}", at));
+  return Object.fromEntries([...body.matchAll(/(--[a-z0-9-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1]!, m[2]!]));
+}
+
+// How light a colour is, and how far two are apart, as WCAG reckons it.
+function light(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+function apart(a: string, b: string): number {
+  const [most, least] = [light(a), light(b)].sort((x, y) => y - x);
+  return (most! + 0.05) / (least! + 0.05);
+}
+
+// What the drawings write in: the inks, the orange of what waits, the brass
+// of the made-up yard's word, and the two signals.
+const WRITTEN = ["--ink-50", "--ink-100", "--ink-300", "--ink-500", "--yard-300", "--yard-400", "--brass-400", "--signal-green", "--signal-red"];
+
+const night = named("html[data-view]");
+const day = { ...night, ...named("html[data-view][data-day]") };
+
+test("the day gives every colour of the night a value of its own", () => {
+  const hours = named("html[data-view][data-day]");
+  for (const name of Object.keys(night)) expect(hours[name], name).toBeDefined();
+});
+
+test.each([
+  ["night", night],
+  ["day", day],
+])("by %s, what is written reads on the ground it is written on", (_, hour) => {
+  for (const name of WRITTEN) expect(apart(hour[name]!, hour["--dusk-900"]!), name).toBeGreaterThanOrEqual(4.5);
+});
+
+test.each([
+  ["night", night],
+  ["day", day],
+])("by %s, white reads on the orange of a chip at work and of Play", (_, hour) => {
+  expect(apart("#ffffff", hour["--yard-600"]!)).toBeGreaterThanOrEqual(4.5);
+});
