@@ -348,6 +348,9 @@ export function demo() {
     sessions.push(session);
     bead.group = group;
     bead.session = id;
+    // A manual group's claim holds a session too, and is a person's turn: the
+    // yard's rows say so in working, as yardr's do.
+    bead.working = groups.get(group).runner !== "manual";
     const agents = groups.get(group).runner === "herdr";
     story.first ??= agents ? id : undefined;
     // A pane takes a few seconds to start; a person and a script take none.
@@ -409,6 +412,7 @@ export function demo() {
     session.state = next.hold ? "held" : "done";
     session.ended_at = iso(now);
     bead.session = null;
+    bead.working = false;
     if (groups.get(group).runner !== "manual") {
       out.set(group, out.get(group) - 1);
       later(now, (then) => dispatch(group, then));

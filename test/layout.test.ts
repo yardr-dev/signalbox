@@ -646,9 +646,13 @@ describe("the mapping", () => {
     grown.beads.push(bead("sextant-land", { depot: "sextant", stage: "approved", group: "sextant-assembly", working: true }));
     const g = layout(grown);
     expect(g.work.filter((w) => w.key === "wharf-read" || w.key === "sextant-land")).toEqual([]);
-    // backlog and decisions are manual, limit 50, with beads marked working.
-    expect(yard.beads.some((b) => b.stage === "backlog" && b.working === true)).toBe(true);
-    expect(l.work.filter((w) => w.platform.endsWith("/backlog") || w.platform.endsWith("/decide"))).toEqual([]);
+    // backlog and decisions are manual, limit 50. The demo does not mark their
+    // beads working, as yardr does not; a yard that does draws no figure for
+    // them either.
+    const marked = copy();
+    marked.beads = marked.beads.map((b) => (b.group === "backlog" || b.group === "decisions" ? { ...b, working: true } : b));
+    expect(marked.beads.some((b) => b.stage === "backlog" && b.working === true)).toBe(true);
+    expect(layout(marked).work.filter((w) => w.platform.endsWith("/backlog") || w.platform.endsWith("/decide"))).toEqual([]);
   });
 
   test("a session takes a slot ahead of an older bead that has none", () => {
