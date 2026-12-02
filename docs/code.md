@@ -193,7 +193,12 @@
   `sandbox.html` and `src/sandbox.ts` are the sandbox page: `START` played
   in the browser and drawn as the main page draws it, looked at through the
   same view, with a bar of its own that says the yard is made up and nothing
-  is saved. It opens playing. A plus stands on every gap of the track all the
+  is saved. At 640 px wide or less the bar wraps so its controls stay on
+  screen. At 390 px, Play, the label and the speeds share the top row, with
+  the scrubber and the clock below; at narrower widths the controls can use
+  another row. The label then says only "Made up", the line of the last event
+  is left out, and the page stands the note above the bar by the bar's height.
+  It opens playing. A plus stands on every gap of the track all the
   time, held up on a stem above the rail so that it lies over no platform or
   wagon, and the track that has had nothing added says what to do. A tap or a
   click on a plus (the press is a square of 48 px round it, tested on the

@@ -950,3 +950,31 @@ body.sandbox #yard {
   -webkit-touch-callout: none;
   user-select: none;
 }
+
+/* The bar at phone width. The main page's bar scrolls sideways there (above),
+   which leaves the scrubber and the clock off the edge with nothing to say
+   they are there, and on this page scrubbing the day is the point. So the bar
+   wraps: at 390px Play, the label and the speeds fit in the first row, with
+   the scrubber and clock below; at narrower widths the controls can take
+   another row. For the first row to fit in 390px the label stops
+   at "Made up" (its title says the rest), and the line of the last event,
+   which would take a third of the second row, is left out. The scrubber is at
+   least half the bar, so from 444px up it does not squeeze in beside the
+   speeds and leave the clock alone below. The bar is then taller than the
+   54px that body.replay leaves for one row. The page stands the note above it
+   by the bar's own height (size in src/sandbox.ts). */
+@media (max-width: 640px) {
+  body.sandbox #bar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  body.sandbox #demo .saved,
+  body.sandbox #event {
+    display: none;
+  }
+
+  body.sandbox #scrub {
+    min-width: 50%;
+  }
+}
