@@ -4,16 +4,11 @@
 // scripts/serve.mjs it follows the yard as it runs: the snapshot is the
 // yard now, and the feed's events move the picture as the replay's do.
 //
-// What the page asks of the GPU is two numbers, both below: SHADOW_MAP, the
-// side of the sun's shadow map (2048: 16 MB of depth texture, where 4096 was
-// 64 MB and its edge no finer on the first view), and PIXEL_RATIO, the most
-// pixels drawn to one of the page's (2: a phone at 3 would draw nine where
-// four are enough for a flat, antialiased picture). These lower the GPU's
-// demand; a browser that still refuses or drops the picture gets the light
-// one of canvas.ts, which asks for neither, and a phone starts with it.
+// The camera, the sun and the fit of the first view are view.ts's, which the
+// sandbox page looks through as well, and so are the two numbers the page asks
+// of the GPU.
 
 import * as THREE from "three";
-import { MapControls } from "three/addons/controls/MapControls.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { rows } from "./board";
 import { begin, canvas, failed, handheld, keep, lighter, Losses, LOST, Refused } from "./canvas";
@@ -22,38 +17,18 @@ import { listen, report, served } from "./fault";
 import { loadKit } from "./kit";
 import { layout, sources } from "./layout";
 import { goodsSeconds } from "./motion";
-import { css, dress, palette, SHADE } from "./palette";
+import { palette } from "./palette";
 import { Player, SPEEDS } from "./player";
 import { calls, line, outgrown, trains } from "./replay";
-import { describe, draw, fuelled, GROUND_Y, house, refuel, Stock, type Show } from "./scene";
+import { describe, draw, fuelled, house, refuel, Stock, type Show } from "./scene";
 import { clankCue, cues, Sound } from "./sound";
-import { frost, loadLogo, STATIONS, starCard, themed } from "./theme";
+import { loadLogo, STATIONS, starCard, themed } from "./theme";
+import { dressPage, PIXEL_RATIO, SLOP, View, type Spot } from "./view";
 import "./style.css";
 import type { Card, Detail } from "./card";
 import type { Shed, Slots, Tower } from "./layout";
 import type { Log, State, YardEvent } from "./replay";
 import type { Bead, Provider, Quota, Yard } from "./yard";
-
-// Where the camera stands from what it looks at: turned a little off the
-// tracks and looking down, so a track still reads left to right.
-const AZIMUTH = THREE.MathUtils.degToRad(22);
-const ELEVATION = THREE.MathUtils.degToRad(40);
-const DISTANCE = 400;
-// Where the sun stands: left of the yard and before it, so a shadow falls to
-// the right and up the page, clear of what throws it.
-const SUN = new THREE.Vector3(-0.55, 1, 0.4).normalize();
-// What the page asks of the GPU: see the top of the file.
-const SHADOW_MAP = 2048;
-const PIXEL_RATIO = 2;
-// Pixels per unit of ground below which the sheds' names are hidden.
-const FAR = 14;
-// Pixels between the yard and the edge of the first view. A sign stands over
-// its point, so this is more than one is high.
-const MARGIN = 28;
-// Pixels a pointer may move between down and up and still have clicked.
-const SLOP = 5;
-// A place on the page, as a pointer's event gives it.
-type Spot = Pick<PointerEvent, "clientX" | "clientY">;
 
 const base = import.meta.env.BASE_URL;
 const host = document.getElementById("yard")!;
@@ -102,14 +77,8 @@ let dark = chosen() ?? system.matches;
 // The page's theme, read once from the address with the rest of its query
 // (?board is read where the page opens): what draws is handed this.
 const theme = themed(window.location.search);
-// The palette's tones as they are now, and the three of them the stylesheet
-// draws the page and its labels with.
 function dressed() {
-  dress(dark);
-  frost(theme, dark);
-  const page = document.documentElement;
-  page.dataset.theme = dark ? "dark" : "light";
-  for (const tone of ["ground", "ink", "pill"] as const) page.style.setProperty(`--${tone}`, css(tone));
+  dressPage(dark, theme);
   dusk.setAttribute("aria-pressed", String(dark));
 }
 // Before anything is loaded: the page is the ground's colour from the start.
@@ -326,37 +295,6 @@ async function start() {
   arrivals.addEventListener("click", () => (board.hidden ? showBoard() : hideBoard()));
   boardClose.addEventListener("click", hideBoard);
 
-  // A flat ground with nothing behind it: the background is the ground, and
-  // all that lies on it is the shadows.
-  const scene = new THREE.Scene();
-  const ground = new THREE.Color(palette.ground);
-  scene.background = ground;
-  scene.add(picture.root, stock.root);
-  // One sun and the light of the sky, so that a face that looks up is its
-  // paint exactly, and one the sun does not reach is SHADE of it.
-  scene.add(new THREE.AmbientLight(0xffffff, Math.PI * SHADE));
-  const sun = new THREE.DirectionalLight(0xffffff, (Math.PI * (1 - SHADE)) / SUN.y);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
-  sun.shadow.normalBias = 0.04;
-  const shadows = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 1 - SHADE }));
-  shadows.receiveShadow = true;
-  scene.add(sun, sun.target, shadows);
-  // The sun over the yard as it is drawn: its shadows reach all of it.
-  const shine = () => {
-    const { center, radius } = picture.bounds.getBoundingSphere(new THREE.Sphere());
-    sun.target.position.copy(center);
-    sun.position.copy(center).addScaledVector(SUN, 2 * radius);
-    const reach = sun.shadow.camera;
-    reach.left = reach.bottom = -radius;
-    reach.right = reach.top = radius;
-    reach.far = 4 * radius;
-    reach.updateProjectionMatrix();
-    shadows.position.set(center.x, GROUND_Y, center.z);
-    shadows.scale.setScalar(4 * radius);
-  };
-  shine();
-
   // The picture is made again as a light one when the browser drops it: see
   // fall. why is why it is light, when it is.
   const make = (antialias: boolean) => new THREE.WebGLRenderer({ antialias });
@@ -372,78 +310,25 @@ async function start() {
   labels.domElement.id = "labels";
   host.append(labels.domElement);
 
-  // Orthographic, in pixels: zoom is pixels per unit of the yard.
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 4 * DISTANCE);
-  const centre = picture.bounds.getCenter(new THREE.Vector3());
-  const away = new THREE.Vector3(
-    Math.sin(AZIMUTH) * Math.cos(ELEVATION),
-    Math.sin(ELEVATION),
-    Math.cos(AZIMUTH) * Math.cos(ELEVATION),
-  ).multiplyScalar(DISTANCE);
-  camera.position.copy(centre).add(away);
-  camera.lookAt(centre);
-
-  // Pan with a drag or one finger, zoom with the wheel or a pinch. The view
-  // does not turn: the yard is a diagram, and its labels read one way.
-  const controls = new MapControls(camera, host);
-  controls.target.copy(centre);
-  // The controls aimed the camera at the origin when they were made.
-  controls.update();
-  controls.enableRotate = false;
-  controls.zoomToCursor = true;
-  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+  // The scene, the camera over it and the controls that pan and zoom it.
+  const view = new View(host, picture.bounds, picture.root, stock.root);
+  const { scene, ground, controls } = view;
 
   const size = () => {
-    const w = host.clientWidth;
-    const h = host.clientHeight;
-    camera.left = -w / 2;
-    camera.right = w / 2;
-    camera.top = h / 2;
-    camera.bottom = -h / 2;
-    camera.updateProjectionMatrix();
+    const { w, h } = view.resize();
     renderer.setSize(w, h);
     labels.setSize(w, h);
     return { w, h };
   };
 
-  // The first view holds the whole yard, the same margin all round, above
-  // what lies over the canvas at the bottom: the note, and the player's bar
-  // when it is shown. Their height is the page's own, so it is asked for.
+  // The first view: the note, and the player's bar when it is shown, lie over
+  // the canvas at the bottom.
   const fit = () => {
     const { w, h } = size();
-    const foot = h - Math.min(h, ...[note, bar].filter((e) => !e.hidden).map((e) => e.getBoundingClientRect().top - host.getBoundingClientRect().top));
-    camera.updateMatrixWorld();
-    const seen = new THREE.Box3();
-    const { min, max } = picture.bounds;
-    for (const x of [min.x, max.x]) {
-      for (const y of [min.y, max.y]) {
-        for (const z of [min.z, max.z]) {
-          seen.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse));
-        }
-      }
-    }
-    const extent = seen.getSize(new THREE.Vector3());
-    const middle = seen.getCenter(new THREE.Vector3());
-    // A window too small for the margins still shows the yard, however small.
-    camera.zoom = Math.min(Math.max(w - 2 * MARGIN, 1) / extent.x, Math.max(h - foot - 2 * MARGIN, 1) / extent.y);
-    controls.minZoom = camera.zoom * 0.5;
-    controls.maxZoom = 80;
-    // Look at the ground under the middle of what is seen, from half the
-    // foot lower: the yard stands in the middle of what is left above it.
-    const eye = new THREE.Vector3(middle.x, middle.y - foot / 2 / camera.zoom, 0).applyMatrix4(camera.matrixWorld);
-    const forward = camera.getWorldDirection(new THREE.Vector3());
-    const ground = eye.addScaledVector(forward, -eye.y / forward.y);
-    controls.target.copy(ground);
-    camera.position.copy(ground).add(away);
-    camera.updateProjectionMatrix();
-    controls.update();
+    view.fit(picture.bounds, w, h, [note, bar]);
   };
 
-  const render = () => {
-    host.classList.toggle("far", camera.zoom < FAR);
-    renderer.render(scene, camera);
-    labels.render(scene, camera);
-  };
+  const render = () => view.render(renderer, labels);
 
   // What the note says of the yard and, when the picture is a light one, of
   // that; while the browser has taken the picture back, that instead. Not
@@ -505,14 +390,8 @@ async function start() {
 
   // A wagon, or the figure at work on it, says under the pointer which bead
   // it is; a building which group's it is.
-  const ray = new THREE.Raycaster();
   const under = (at: Spot) => {
-    const box = host.getBoundingClientRect();
-    ray.setFromCamera(
-      new THREE.Vector2(((at.clientX - box.left) / box.width) * 2 - 1, -((at.clientY - box.top) / box.height) * 2 + 1),
-      camera,
-    );
-    let hit: THREE.Object3D | null = ray.intersectObjects([...stock.beads, ...picture.sheds, ...picture.towers], true)[0]?.object ?? null;
+    let hit: THREE.Object3D | null = view.aim(at).intersectObjects([...stock.beads, ...picture.sheds, ...picture.towers], true)[0]?.object ?? null;
     while (hit && !hit.userData.bead && !hit.userData.shed && !hit.userData.tower) hit = hit.parent;
     return hit;
   };
@@ -805,7 +684,7 @@ async function start() {
           picture = draw(stands(), kit, theme, logo);
           scene.add(picture.root);
           stock.house(picture.sheds);
-          shine();
+          view.shine(picture.bounds);
         }
         refuel(picture.towers, quota);
         present({ tween: before.live });

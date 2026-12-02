@@ -14,13 +14,47 @@
   `events.json`, `layout.json` and `quota.json`, a made-up yard and one day
   of it. They are committed: the page plays them when no yard is behind it,
   with "Demo" on the bar, and the tests read them as their fixture. Nothing
-  of a real yard is in them, and none belongs there. The script holds the
-  yard's description (its depots, flows, groups and routes, and each bead
-  with the stages it passes on the day), plays it, and passes the lists and
-  the log that come out through `src/project.ts`, as a snapshot's are. A
-  test holds the committed files to what the script writes. The tests name
-  the demo's depots, groups and some of its beads, so a change to the
-  description may need them brought along.
+  of a real yard is in them, and none belongs there. The script plays the
+  description in `src/demo.ts` with the alias a snapshot gives a session
+  (`scripts/yard.mjs`), writes what comes out, and keeps the author's guard:
+  no event of the day within a minute of the snapshot. A test holds the
+  committed files to what the script writes. The tests name the demo's
+  depots, groups and some of its beads, so a change to the description may
+  need them brought along.
+- `src/demo.ts` holds the demo's yard, described, as one value
+  (`DESCRIPTION`: its depots, flows, groups and routes, and each bead with
+  the stages it passes on the day), and `play(description, alias)`, which
+  plays the day. From the description a small yard is played: sessions take
+  the places their group has, wait when there is none, and leave after their
+  minutes, whoever they are (a step of a person's group that has none leaves
+  at its time), and every step is logged as yardr logs it. The lists and the
+  log that come out pass through `src/project.ts` as a real snapshot's do,
+  and the layout is made from slot 0: what `play` returns is the four files
+  of a snapshot. The day ends with the snapshot: an event that would come
+  after it is left out. The same description gives the same day, to the
+  byte. Node runs the file as it is, with only its types stripped, so it has
+  no enum or parameter property and no import of node's, and the sandbox
+  page plays it in the browser, naming a session with `pageAlias`. `START`
+  is the yard the sandbox opens on, a value of its own that has nothing of
+  the demo in it: one depot, one flow, one track of two platforms, `new` and
+  `merged`, no group, crew or peer, and sixteen beads that come in a few
+  minutes apart and go straight through, so there are wagons moving from the
+  first second and nothing else is drawn.
+- `src/edit.ts`, pure, is what a visitor to the sandbox does to that
+  description. `addStage` puts a stage between two neighbouring platforms of
+  a track: the stage after the first leads on to it instead of the second,
+  and it leads to the second. It has a group of its own, `<depot>-<name>`, run
+  by an agent, a person or a script, at most two at once, and the route to
+  it; and each bead that went from the first to the second goes by it, and
+  stands there four minutes. It refuses, with a reason the page shows, a
+  name that is not a stage's, one the depot has already for a stage or a
+  group, and two platforms that are not neighbours on the track or between
+  which no bead goes. `between` says which two platforms of a track a place
+  on the ground is between, from the layout's platform positions: near the
+  track's centre line, between the middles of the two, a siding left out.
+  `pressed` says which plus a press on the page is on: a square of 48 CSS px
+  round the plus, whatever the zoom, and the nearer middle where two squares
+  meet.
 - `scripts/yard.mjs` asks the view, and runs `aiquokka`, for the snapshot and
   the serve script alike, and `src/project.ts` cuts what they answer down to what the
   page reads: the one place that decides which fields are passed on.
@@ -128,10 +162,34 @@
 - `src/scene.ts` draws a layout: `draw` what stands still, `refuel` the coal
   in the silos' indicators from a quota, `Stock` the wagons
   and figures, which it moves from one state to the next, each figure with a
-  mixer of its own: one clip at a time, faded into the next. `src/main.ts` is the
-  page: camera, pan and zoom, labels, the bead under the pointer, the card
+  mixer of its own: one clip at a time, faded into the next. `src/view.ts` is
+  how a yard is looked at, for both pages: the scene with its ground, the
+  light of the sky and the sun with its shadows, the camera that looks down
+  at it, orthographic and turned a little off the tracks, the controls that
+  pan and zoom it, the first view that holds the whole yard above the note
+  and the bar, and the two numbers the page asks of the GPU. `src/main.ts` is the
+  page: labels, the bead under the pointer, the card
   of the bead that was clicked, the bar, the arrivals board: the beads in
   progress and when they are expected, over the yard.
+  `sandbox.html` and `src/sandbox.ts` are the sandbox page: `START` played
+  in the browser and drawn as the main page draws it, looked at through the
+  same view, with a bar of its own that says the yard is made up and nothing
+  is saved. It opens playing. A plus stands on every gap of the track all the
+  time, held up on a stem above the rail so that it lies over no platform or
+  wagon, and the track that has had nothing added says what to do. A tap or a
+  click on a plus (the press is a square of 48 px round it, tested on the
+  page, so it is as easy to hit at any zoom) or on the track between two
+  platforms opens a form: agent, person or script, and a name. A tap is one
+  finger up where it went down, so a drag or a pinch opens nothing. Under 600
+  px wide the form is a sheet along the bottom edge, above the bar, and above
+  the on-screen keyboard where the visual viewport says there is one. On Add
+  the stage is added to the description, the day is played again, the picture
+  is drawn again as the main page does for a yard that grew, and the replay
+  starts from the window's start, playing; a name the edit refuses is said in
+  the form. The track is fitted again, and where all of it would be smaller
+  than a wagon can be told apart at, the view holds the new platform at that
+  zoom instead. It has no sound, card or board, and it is day or night as the
+  system says.
   `src/card.ts` builds the card's text, pure: from the yard's answer, or
   from the snapshot's bead alone. `src/board.ts` builds the board's rows,
   pure: what is in progress, ordered by expected arrival where the yard

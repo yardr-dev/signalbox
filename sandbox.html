@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>signalbox sandbox</title>
+    <!-- No icon yet, and no request for one. -->
+    <link rel="icon" href="data:," />
+  </head>
+  <body class="sandbox">
+    <div id="yard"></div>
+    <div id="note"></div>
+    <!-- A stage to add to the track: opened by a tap or a click on a plus between two platforms. A sheet along the bottom edge on a narrow window, beside the press on a wide one. -->
+    <form id="add" role="dialog" aria-labelledby="add-title" hidden>
+      <h2 id="add-title">Add a stage</h2>
+      <p id="add-where" class="meta"></p>
+      <div class="kinds" role="radiogroup" aria-labelledby="add-kind">
+        <span id="add-kind">Run by</span>
+        <label><input type="radio" name="kind" value="agent" checked /><span>agent</span></label>
+        <label><input type="radio" name="kind" value="person" /><span>person</span></label>
+        <label><input type="radio" name="kind" value="script" /><span>script</span></label>
+      </div>
+      <label class="field">
+        <span>Name</span>
+        <input id="add-name" name="name" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="lint" aria-describedby="add-help" />
+      </label>
+      <!-- What a name is, until one is refused: then why, in its place. -->
+      <p id="add-help" class="meta" aria-live="polite">Lower case letters, figures and hyphens</p>
+      <div class="actions">
+        <button id="add-cancel" type="button">Cancel</button>
+        <button type="submit" class="primary">Add</button>
+      </div>
+    </form>
+    <!-- The player of the day: what plays is the made-up yard of src/demo.ts (START), with what was added to it. -->
+    <div id="bar">
+      <button id="play" type="button">Play</button>
+      <span id="demo" title="A made-up yard, not yours. What you add stays in this page and is gone when it is reloaded.">Made up · nothing is saved</span>
+      <span id="speeds" role="group" aria-label="Speed"></span>
+      <input id="scrub" type="range" min="0" value="0" step="1000" aria-label="Time of the yard" />
+      <output id="clock"></output>
+      <output id="event"></output>
+    </div>
+    <script type="module" src="/src/sandbox.ts"></script>
+  </body>
+</html>
