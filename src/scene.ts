@@ -934,13 +934,13 @@ export class Stock {
     this.layout = l;
     this.snow = snow === undefined ? undefined : new Snow(snow);
     if (this.snow) this.root.add(this.snow.root);
-    // The wire, lit: over the slate one, and seen only after a hook.
-    const wire = l.wire;
+    // The wire, lit: over the slate one, and seen only after a hook. One
+    // unit long: show stretches it to the layout's wire, which grows with the
+    // yard.
     this.lit = new THREE.Mesh(
-      new THREE.BoxGeometry(wire.length, 0.14, 0.14),
+      new THREE.BoxGeometry(1, 0.14, 0.14),
       new THREE.MeshBasicMaterial({ color: lamp.clear, transparent: true, opacity: 0 }),
     );
-    this.lit.position.set(wire.at.x + wire.length / 2, POLE_HEIGHT - 0.17, wire.at.z);
     this.lit.visible = false;
     this.root.add(this.counts, this.posts, this.fumes, this.lit);
     this.show(l, { tween: false });
@@ -948,6 +948,10 @@ export class Stock {
 
   show(l: Layout, how: Show) {
     this.layout = l;
+    // The lit wire is as long as the slate one draw laid from this layout.
+    const wire = l.wire;
+    this.lit.scale.x = wire.length;
+    this.lit.position.set(wire.at.x + wire.length / 2, POLE_HEIGHT - 0.17, wire.at.z);
     // Nothing is on its way any more: every move is at its end.
     if (!how.tween) this.tick(Infinity);
     this.roster(l);
