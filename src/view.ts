@@ -23,7 +23,7 @@ import { frost, type Theme } from "./theme";
 // tracks and looking down, so a track still reads left to right.
 const AZIMUTH = THREE.MathUtils.degToRad(22);
 const ELEVATION = THREE.MathUtils.degToRad(40);
-const DISTANCE = 400;
+export const DISTANCE = 400;
 // Where the sun stands: left of the yard and before it, so a shadow falls to
 // the right and up the page, clear of what throws it.
 const SUN = new THREE.Vector3(-0.55, 1, 0.4).normalize();
@@ -49,6 +49,21 @@ export function dressPage(dark: boolean, theme: Theme | undefined) {
   const page = document.documentElement;
   page.dataset.theme = dark ? "dark" : "light";
   for (const tone of ["ground", "ink", "pill"] as const) page.style.setProperty(`--${tone}`, css(tone));
+}
+
+// The camera stands DISTANCE from its target, along away, as the first view put
+// it. A zoom to the cursor does not leave it there. three moves the camera in
+// its own view plane, which is tilted, and cuts the target on the ground again,
+// so the camera ends up nearer to the target or farther from it. Zooming in low
+// on the page and out high on it, over and over, lowers the camera until the
+// yard is nearer than near. The view does not turn, so standing the camera at
+// target + away again moves it along its own view ray and nowhere else: the
+// picture is the same, and the clipping is where the first view had it.
+export function steady(camera: THREE.Camera, target: THREE.Vector3, away: THREE.Vector3) {
+  camera.position.copy(target).add(away);
+  // The matrix follows the position, as three leaves it after a zoom: aim reads
+  // it between frames.
+  camera.updateMatrixWorld();
 }
 
 export class View {
@@ -90,7 +105,7 @@ export class View {
     this.shine(bounds);
 
     const centre = bounds.getCenter(new THREE.Vector3());
-    this.camera.position.copy(centre).add(this.away);
+    steady(this.camera, centre, this.away);
     this.camera.lookAt(centre);
     this.controls = new MapControls(this.camera, host);
     this.controls.target.copy(centre);
@@ -99,6 +114,10 @@ export class View {
     this.controls.enableRotate = false;
     this.controls.zoomToCursor = true;
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+    // The first listener of a change, ahead of any a page adds: what a page
+    // draws is the camera as steady stands it, whether a wheel, a pinch or a
+    // drag made the change.
+    this.controls.addEventListener("change", () => steady(this.camera, this.controls.target, this.away));
   }
 
   // The sun over the yard as it is drawn: its shadows reach all of it.
@@ -158,7 +177,7 @@ export class View {
     const forward = camera.getWorldDirection(new THREE.Vector3());
     const ground = eye.addScaledVector(forward, -eye.y / forward.y);
     controls.target.copy(ground);
-    camera.position.copy(ground).add(away);
+    steady(camera, controls.target, away);
     camera.updateProjectionMatrix();
     controls.update();
   }
@@ -174,7 +193,7 @@ export class View {
     const forward = camera.getWorldDirection(new THREE.Vector3());
     const ground = eye.addScaledVector(forward, -eye.y / forward.y);
     controls.target.copy(ground);
-    camera.position.copy(ground).add(away);
+    steady(camera, controls.target, away);
     camera.updateProjectionMatrix();
     controls.update();
   }
