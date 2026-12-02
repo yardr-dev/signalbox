@@ -35,8 +35,11 @@ Beside it, `sandbox.html` is a made-up yard of its own: one track of two
 platforms, with wagons running through it. A plus stands on every gap of the
 track, and a tap or a click on one opens a form. Say whether an agent, a person
 or a script runs the new stage, and name it. The day plays again from the start
-and the wagons stop at the new platform. It works with a finger as well as a
-mouse. Nothing is saved; a reload gives the bare track back.
+and the wagons stop at the new platform. A tap or a click on a platform you
+added opens a card to rename the stage or take it off, and the day plays again
+on the changed track. The two ends of the track stay as they are. It works with
+a finger as well as a mouse. Nothing is saved; a reload gives the bare track
+back.
 
 ## Following a yard as it runs
 
@@ -88,7 +91,7 @@ page, [docs/code.md](docs/code.md) each of these files at length.
 - `src/view.ts`: how a yard is looked at: the scene's sun, the camera, pan and zoom, the first view. Both pages look through it.
 - `src/main.ts`: the page: labels, the card, the bar, the board.
 - `src/demo.ts`: the demo's yard, described, and the bare yard the sandbox opens on, and a day played from either; no node in it, so the sandbox plays it in the browser.
-- `src/edit.ts`: adds a stage to a track of such a description, and says which gap a place on the ground is on, and which plus a press on the page is on, pure.
+- `src/edit.ts`: adds, renames or takes off a stage of a track of such a description, and says which gap or platform a place on the ground is on, and which plus or platform a press on the page is on, pure.
 - `sandbox.html`, `src/sandbox.ts`: the sandbox page: a bare track, and the stages a visitor adds to it.
 - `test/`: the tests, one file for each of these it tests.
 

@@ -879,6 +879,13 @@ body.sandbox {
   flex: 1;
 }
 
+/* A stage's card is this form with parts left out: no kind, no place, Remove
+   beside Cancel. The kinds' and the buttons' own display would show them past
+   the attribute. */
+#add [hidden] {
+  display: none;
+}
+
 /* A narrow window: the form is a sheet along the bottom edge, above the bar.
    The page gives it two lengths (arrange in src/sandbox.ts): where its bottom is,
    which is the bar's top, or the top of the on-screen keyboard where that

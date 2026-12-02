@@ -49,12 +49,24 @@
   stands there four minutes. It refuses, with a reason the page shows, a
   name that is not a stage's, one the depot has already for a stage or a
   group, and two platforms that are not neighbours on the track or between
-  which no bead goes. `between` says which two platforms of a track a place
+  which no bead goes. `removeStage` takes one off again: each stage that led
+  to it leads on to what it led to, with no repeats and none leading to
+  itself, its steps are gone from every plan, a step that names it as the way
+  on names what it led to first, and its group goes with the routes to the
+  group. `renameStage` calls a stage something else: the stage, each next that
+  names it, and each step that stands at it or names it as the way on. Its
+  group keeps its name, and the route to it follows the stage, or the platform
+  would lose its building. Both refuse the two ends of the track, the stage
+  where it begins and the terminal one, and `renameStage` refuses a name as
+  `addStage` does. `between` says which two platforms of a track a place
   on the ground is between, from the layout's platform positions: near the
   track's centre line, between the middles of the two, a siding left out.
-  `pressed` says which plus a press on the page is on: a square of 48 CSS px
-  round the plus, whatever the zoom, and the nearer middle where two squares
-  meet.
+  `added` lists the platforms between a track's ends, the ones a visitor may
+  rename or take off, and `platformAt` says which platform a place on the
+  ground is on: over its slab, which is no part of the track between
+  platforms. `pressed` says which mark a press on the page is on, a gap's
+  plus or a platform's: a square of 48 CSS px round the mark, whatever the
+  zoom, and the nearer middle where two squares meet.
 - `scripts/yard.mjs` asks the view, and runs `aiquokka`, for the snapshot and
   the serve script alike, and `src/project.ts` cuts what they answer down to what the
   page reads: the one place that decides which fields are passed on.
@@ -94,7 +106,8 @@
   where it was. A flow's stages keep theirs only while that order is the one
   remembered; when the stages or the transitions change, they are seated
   again and the track closes up. The mapping from yard to railway is
-  decided here.
+  decided here, down to where a platform's name stands (`nameAt`), which the
+  scene draws it at and the sandbox page finds a press on it by.
 - `src/kit.ts`: the models, behind `loadKit`, all Kenney's and CC0, each
   pack's subset with its licence in `public/kit/`: the Train Kit (rails,
   wagons, locomotives), City Kit Industrial in `city/` (the hut is
@@ -179,17 +192,26 @@
   wagon, and the track that has had nothing added says what to do. A tap or a
   click on a plus (the press is a square of 48 px round it, tested on the
   page, so it is as easy to hit at any zoom) or on the track between two
-  platforms opens a form: agent, person or script, and a name. A tap is one
-  finger up where it went down, so a drag or a pinch opens nothing. Under 600
-  px wide the form is a sheet along the bottom edge, above the bar, and above
-  the on-screen keyboard where the visual viewport says there is one. On Add
-  the stage is added to the description, the day is played again, the picture
-  is drawn again as the main page does for a yard that grew, and the replay
+  platforms opens a form: agent, person or script, and a name. A tap or a
+  click on a platform that was added opens the same form as a stage's card,
+  with its name, Rename and Remove. A platform is pressed at its middle and at
+  its name, a square of 48 px round each, and anywhere on its slab, found
+  where the press meets the slab's top. A plus is tried first, so a press on a
+  plus never opens a platform. A platform is tried before the track, so a
+  press on a slab opens the card of one that was added, and opens nothing on
+  one of the track's two ends, which have no card. A tap is one finger up
+  where it went down, so a drag or a pinch opens nothing. Under 600 px wide
+  the form is a sheet along the bottom edge, above the bar, and above the
+  on-screen keyboard where the visual viewport says there is one. On Add the
+  stage is added to the description, the day is played again, the picture is
+  drawn again as the main page does for a yard that grew, and the replay
   starts from the window's start, playing; a name the edit refuses is said in
-  the form. The track is fitted again, and where all of it would be smaller
-  than a wagon can be told apart at, the view holds the new platform at that
-  zoom instead. It has no sound, card or board, and it is day or night as the
-  system says.
+  the form. Rename and Remove do the same with their edit, at the speed the
+  visitor chose. The track is fitted again, and where all of it would be
+  smaller than a wagon can be told apart at, the view holds the platform at
+  the change at that zoom instead: the new one, the renamed one, or the one
+  that closed up into the place of a platform taken off. It has no sound, no
+  bead card and no board, and it is day or night as the system says.
   `src/card.ts` builds the card's text, pure: from the yard's answer, or
   from the snapshot's bead alone. `src/board.ts` builds the board's rows,
   pure: what is in progress, ordered by expected arrival where the yard

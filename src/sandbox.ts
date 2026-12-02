@@ -3,8 +3,11 @@
 // time; a tap or a click on one, or on the track between two platforms, opens
 // a form, the kind of stage and its name. The stage is added to the yard's
 // description (src/edit.ts), the day is played again from it (src/demo.ts) and
-// the replay starts over, playing. The yard is made up and nothing is saved:
-// the description is held in the page, and a reload gives the bare track again.
+// the replay starts over, playing. A tap or a click on a platform that was
+// added opens the same form as a card, with the stage's name, to rename it or
+// take it off: the same edit and the same replay. The yard is made up and
+// nothing is saved: the description is held in the page, and a reload gives
+// the bare track again.
 //
 // The camera, the pan and zoom and the sun are view.ts's, which main.ts looks
 // through as well; the page takes nothing else of main.ts: no card, no board,
@@ -14,13 +17,13 @@ import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { begin, failed, handheld, lighter } from "./canvas";
 import { pageAlias, play, START, type Description } from "./demo";
-import { addStage, between, gaps, pressed, Refusal, type Gap, type Kind, type Mark } from "./edit";
+import { added, addStage, between, gaps, platformAt, pressed, Refusal, removeStage, renameStage, type Gap, type Kind, type Mark } from "./edit";
 import { loadKit } from "./kit";
-import { layout, SHED_Z, type Point } from "./layout";
+import { layout, nameAt, SHED_Z, type Platform, type Point } from "./layout";
 import { palette } from "./palette";
 import { Player, SPEEDS } from "./player";
 import { line, trains, type State } from "./replay";
-import { draw, refuel, Stock, type Show } from "./scene";
+import { draw, PLATFORM_HEIGHT, refuel, Stock, type Show } from "./scene";
 import { dressPage, PIXEL_RATIO, SLOP, View, type Spot } from "./view";
 import "./style.css";
 import type { Yard } from "./yard";
@@ -35,10 +38,14 @@ const scrub = document.getElementById("scrub") as HTMLInputElement;
 const clock = document.getElementById("clock")!;
 const current = document.getElementById("event")!;
 const form = document.getElementById("add") as HTMLFormElement;
+const title = document.getElementById("add-title")!;
 const where = document.getElementById("add-where")!;
+const kinds = document.getElementById("add-kinds")!;
 const named = document.getElementById("add-name") as HTMLInputElement;
 const help = document.getElementById("add-help")!;
 const cancel = document.getElementById("add-cancel")!;
+const remove = document.getElementById("add-remove")!;
+const go = document.getElementById("add-go")!;
 
 // Day or night as the reader's system says: the page has no switch.
 const system = window.matchMedia("(prefers-color-scheme: dark)");
@@ -71,8 +78,15 @@ const LEGIBLE = 8;
 
 const hint = "drag to pan, pinch or scroll to zoom";
 
+// What a press is on: a gap, where a stage is added, or a platform that was
+// added, to rename or take off.
+type Target = { gap: Gap } | { platform: Platform };
+
 // The gap's name, to tell whether two are the same one.
-const key = (g: Gap | undefined) => g && `${g.depot}/${g.flow}/${g.after}/${g.before}`;
+const gapKey = (g: Gap) => `${g.depot}/${g.flow}/${g.after}/${g.before}`;
+// The target's name, to tell whether two are the same one: a platform's has
+// three parts and a gap's four.
+const key = (t: Target | undefined) => t && ("gap" in t ? gapKey(t.gap) : t.platform.key);
 
 // The plus on a gap, where a stage can stand: a label of the picture like the
 // others, so it is as big on the page at any zoom and goes with the picture
@@ -104,10 +118,8 @@ function plus(gap: Gap, bare: boolean): Plus {
 
 async function start() {
   const kit = await loadKit(base, undefined);
-  // The yard as the visitor has made it so far, how many stages that is, and
-  // the day played from it.
+  // The yard as the visitor has made it so far, and the day played from it.
   let description: Description = START;
-  let added = 0;
   let { yard, log, layout: slots, quota } = play(description, pageAlias);
   const plan = (at: Pick<Yard, "beads" | "edges"> & Partial<Pick<State, "works">>, now?: number) => layout({ ...yard, beads: at.beads, edges: at.edges ?? [] }, slots, now, at.works);
   // The yard as it stands, whatever the time: where its platforms are.
@@ -119,12 +131,15 @@ async function start() {
   player.playing = true;
   const stock = new Stock(plan(player.state, player.clock), kit, picture.sheds);
 
-  // A plus on every gap of the track, and which of them is lit: the one the
-  // pointer is over, or the one the form is open for.
+  // A plus on every gap of the track, the platforms that were added, and which
+  // of them is lit: the one the pointer is over, or the one the form is open
+  // for. The track says what to do for as long as nothing is added to it.
   let pluses: Plus[] = [];
-  let lit: Gap | undefined;
+  let stages: Platform[] = [];
+  let lit: Target | undefined;
   const mark = () => {
-    pluses = gaps(stands).map((gap) => plus(gap, added === 0));
+    stages = added(stands);
+    pluses = gaps(stands).map((gap) => plus(gap, stages.length === 0));
     for (const { object } of pluses) picture.root.add(object);
     lit = undefined;
     host.style.cursor = "";
@@ -192,30 +207,48 @@ async function start() {
     stale = true;
   });
 
-  // The gap a place on the page is on. A plus first: the square a finger is
-  // given round it (src/edit.ts), tested on the page and not on the ground, so
-  // it is the same size at any zoom. Then the track itself: the ground there is
-  // where the camera's ray through the place meets the ground's plane.
+  // Where things of the ground are on the page, as the marks a press is tested
+  // against (src/edit.ts). A mark stands `lift` CSS px above its point.
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  const over = (at: Spot): Gap | undefined => {
-    const marks = pluses.map((p): Mark => {
-      const spot = view.spot(new THREE.Vector3(p.gap.at.x, 0, p.gap.at.z));
-      return { gap: p.gap, x: spot.clientX, y: spot.clientY - LIFT };
+  const top = new THREE.Plane(new THREE.Vector3(0, 1, 0), -PLATFORM_HEIGHT);
+  const marked = <T>(things: T[], at: (thing: T) => Point, lift = 0): Mark<T>[] =>
+    things.map((of) => {
+      const spot = view.spot(new THREE.Vector3(at(of).x, 0, at(of).z));
+      return { of, x: spot.clientX, y: spot.clientY - lift };
     });
-    const on = pressed(marks, { x: at.clientX, y: at.clientY });
-    if (on) return on.gap;
-    const hit = view.aim(at).ray.intersectPlane(floor, new THREE.Vector3());
-    return hit === null ? undefined : between(stands, { x: hit.x, z: hit.z });
+  // What a place on the page is on. A plus first, then a platform that was
+  // added, so that a press on a plus never opens a platform: the square a
+  // finger is given round each, tested on the page and not on the ground, so it
+  // is the same size at any zoom. A platform has two, one at its middle and one
+  // at its name, which stand further apart the closer the view is. Then what is
+  // under the place on the ground, where the camera's ray through it meets a
+  // plane: the platform's slab, at its top, which opens the card of one that
+  // was added and nothing for the track's ends; else the track between the
+  // platforms, at the ground.
+  const over = (at: Spot): Target | undefined => {
+    const press = { x: at.clientX, y: at.clientY };
+    const plus = pressed(marked(pluses.map((p) => p.gap), (gap) => gap.at, LIFT), press);
+    if (plus) return { gap: plus.of };
+    const platform = pressed([...marked(stages, (p) => p.at), ...marked(stages, nameAt)], press);
+    if (platform) return { platform: platform.of };
+    const ray = view.aim(at).ray;
+    const slab = ray.intersectPlane(top, new THREE.Vector3());
+    const on = slab && platformAt(stands, { x: slab.x, z: slab.z });
+    if (on) return stages.includes(on) ? { platform: on } : undefined;
+    const hit = ray.intersectPlane(floor, new THREE.Vector3());
+    const gap = hit === null ? undefined : between(stands, { x: hit.x, z: hit.z });
+    return gap && { gap };
   };
-  const light = (gap: Gap | undefined) => {
-    if (key(gap) === key(lit)) return;
-    lit = gap;
-    for (const p of pluses) p.element.classList.toggle("hot", key(p.gap) === key(gap));
-    host.style.cursor = gap ? "pointer" : "";
+  const light = (target: Target | undefined) => {
+    if (key(target) === key(lit)) return;
+    lit = target;
+    for (const p of pluses) p.element.classList.toggle("hot", gapKey(p.gap) === key(target));
+    host.style.cursor = target ? "pointer" : "";
   };
 
-  // The gap the form is open for.
-  let chosen: Gap | undefined;
+  // What the form is open for: a gap, to add a stage, or a platform, to rename
+  // or take off.
+  let chosen: Target | undefined;
   // Why a name is refused, in the place of what a name is; nothing to say puts
   // that back.
   const what = help.textContent;
@@ -254,14 +287,28 @@ async function start() {
   // after it, and a phone raises its keyboard only for a field that a click
   // focused.
   let focusing = false;
-  const open = (gap: Gap, at: Spot) => {
-    focusing = true;
+  const open = (target: Target, at: Spot) => {
+    // Only a stage to add takes the name at once. A card is as often for
+    // Remove, and a phone would raise its keyboard for nothing.
+    focusing = "gap" in target;
     // The form is open for it already: what is typed stays.
-    if (key(chosen) === key(gap)) return;
-    chosen = gap;
-    light(gap);
-    where.textContent = `Between ${gap.after} and ${gap.before}`;
-    named.value = "";
+    if (key(chosen) === key(target)) return;
+    chosen = target;
+    light(target);
+    // The card is the form with the stage's name in it, no kind to choose and
+    // no place to say, Remove beside it, and Rename for Add.
+    const card = "platform" in target;
+    if ("gap" in target) {
+      title.textContent = "Add a stage";
+      where.textContent = `Between ${target.gap.after} and ${target.gap.before}`;
+      named.value = "";
+    } else {
+      title.textContent = "Rename or remove a stage";
+      named.value = target.platform.stage;
+    }
+    where.hidden = kinds.hidden = card;
+    remove.hidden = !card;
+    go.textContent = card ? "Rename" : "Add";
     refused();
     form.hidden = false;
     arrange(at);
@@ -277,7 +324,8 @@ async function start() {
 
   // A tap or a click, not the end of a drag or a pinch: one pointer, up where
   // it went down. A second finger is not the first pointer, so a pinch is none.
-  // On a gap it opens the form, anywhere else it closes it.
+  // On a gap or a platform that was added it opens the form, anywhere else it
+  // closes it.
   let down: { x: number; y: number } | undefined;
   host.addEventListener("pointerdown", (e) => {
     down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined;
@@ -291,12 +339,13 @@ async function start() {
     const from = down;
     down = undefined;
     if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > (e.pointerType === "mouse" ? SLOP : TOUCH_SLOP)) return;
-    const gap = over(e);
-    if (gap) open(gap, e);
+    const target = over(e);
+    if (target) open(target, e);
     else shut();
   });
-  // A mouse over a plus lights it, until a form is open or a drag begins. A
-  // finger has no hover: the plus is there to be seen.
+  // A mouse over a plus lights it, and over a platform that was added shows the
+  // pointer, until a form is open or a drag begins. A finger has no hover: the
+  // plus is there to be seen.
   host.addEventListener("pointermove", (e) => {
     if (chosen === undefined && e.pointerType === "mouse") light(e.buttons === 0 ? over(e) : undefined);
   });
@@ -353,11 +402,11 @@ async function start() {
   // The day played again from what the visitor made: the yard is drawn anew
   // where its structure changed, as the main page does for a yard that grew,
   // and the replay starts from the window's start, playing. The track is longer
-  // by a platform, so it is fitted to the window again, as at the start, and the
-  // new platform is in view, on a phone too.
-  const add = (next: Description, gap: Gap, name: string) => {
+  // or shorter by a platform, or a platform has another name, so it is fitted
+  // to the window again, as at the start, and the platform the change is at is
+  // in view, on a phone too: the key of one of the new track.
+  const change = (next: Description, at: string) => {
     description = next;
-    added++;
     ({ yard, log, layout: slots, quota } = play(description, pageAlias));
     // A label is an element of the page: it goes with its object.
     picture.root.traverse((o) => {
@@ -377,16 +426,14 @@ async function start() {
     player.speed = speed;
     player.playing = true;
     seek(player.from);
-    fit(stands.platforms.find((p) => p.key === `${gap.depot}/${gap.flow}/${name}`)?.at);
+    fit(stands.platforms.find((p) => p.key === at)?.at);
   };
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (chosen === undefined) return;
-    const { depot, flow, after, before } = chosen;
-    const kind = new FormData(form).get("kind") as Kind;
-    const name = named.value.trim();
+  // An edit the visitor asked for, made and shown; or why the yard does not take
+  // it, said in the form, which stays open. The edit says where the change is
+  // by the key of a platform of the new track.
+  const attempt = (edit: () => [Description, string]) => {
     try {
-      add(addStage(description, { depot, flow, after, before, kind, name }), chosen, name);
+      change(...edit());
     } catch (err) {
       if (!(err instanceof Refusal)) throw err;
       refused(err.message);
@@ -394,6 +441,29 @@ async function start() {
       return;
     }
     shut();
+  };
+  // Add, on a gap's form, and Rename, on a platform's card.
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (chosen === undefined) return;
+    const name = named.value.trim();
+    if ("gap" in chosen) {
+      const { depot, flow, after, before } = chosen.gap;
+      const kind = new FormData(form).get("kind") as Kind;
+      attempt(() => [addStage(description, { depot, flow, after, before, kind, name }), `${depot}/${flow}/${name}`]);
+    } else {
+      const { depot, flow, stage } = chosen.platform;
+      // The name it has is no change: nothing to play again.
+      if (name === stage) return shut();
+      attempt(() => [renameStage(description, { depot, flow, stage, name }), `${depot}/${flow}/${name}`]);
+    }
+  });
+  remove.addEventListener("click", () => {
+    if (chosen === undefined || "gap" in chosen) return;
+    const { depot, flow, stage } = chosen.platform;
+    // The platform that closes up in its place is the one after it on the track.
+    const next = gaps(stands).find((g) => g.depot === depot && g.flow === flow && g.after === stage)?.before;
+    attempt(() => [removeStage(description, { depot, flow, stage }), `${depot}/${flow}/${next}`]);
   });
 
   // The frames: the replay's clock, what is on its way, and the picture when

@@ -10,11 +10,11 @@
   <body class="sandbox">
     <div id="yard"></div>
     <div id="note"></div>
-    <!-- A stage to add to the track: opened by a tap or a click on a plus between two platforms. A sheet along the bottom edge on a narrow window, beside the press on a wide one. -->
+    <!-- A stage to add to the track: opened by a tap or a click on a plus between two platforms. Opened by one on a platform that was added, it is that stage's card instead: its name, Rename and Remove. A sheet along the bottom edge on a narrow window, beside the press on a wide one. -->
     <form id="add" role="dialog" aria-labelledby="add-title" hidden>
       <h2 id="add-title">Add a stage</h2>
       <p id="add-where" class="meta"></p>
-      <div class="kinds" role="radiogroup" aria-labelledby="add-kind">
+      <div id="add-kinds" class="kinds" role="radiogroup" aria-labelledby="add-kind">
         <span id="add-kind">Run by</span>
         <label><input type="radio" name="kind" value="agent" checked /><span>agent</span></label>
         <label><input type="radio" name="kind" value="person" /><span>person</span></label>
@@ -28,7 +28,8 @@
       <p id="add-help" class="meta" aria-live="polite">Lower case letters, figures and hyphens</p>
       <div class="actions">
         <button id="add-cancel" type="button">Cancel</button>
-        <button type="submit" class="primary">Add</button>
+        <button id="add-remove" type="button" hidden>Remove</button>
+        <button id="add-go" type="submit" class="primary">Add</button>
       </div>
     </form>
     <!-- The player of the day: what plays is the made-up yard of src/demo.ts (START), with what was added to it. -->

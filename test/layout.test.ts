@@ -20,6 +20,7 @@ import {
   PARK_X,
   layout,
   left,
+  nameAt,
   PEER_PITCH,
   PEER_Z,
   people,
@@ -28,6 +29,7 @@ import {
   PLACE_X,
   PLACE_Z,
   PLATFORM_LENGTH,
+  PLATFORM_WIDTH,
   PLATFORM_Z,
   satKey,
   positions,
@@ -422,6 +424,19 @@ describe("the mapping", () => {
     expect(at("merged").terminal).toBe(true);
     expect(at("review").signal).toBe(true);
     expect(at("new").signal).toBe(false);
+  });
+
+  test("a platform's name stands at its right end, on the edge away from its track: a siding's on the far side", () => {
+    const at = (stage: string) => l.platforms.find((p) => p.key === `wharf/default/${stage}`)!;
+    for (const stage of ["new", "review", "decide"]) {
+      const p = at(stage);
+      const name = nameAt(p);
+      const away = p.siding ? -1 : 1;
+      // Over the slab's length, right of its middle and not at its end, where the scene has always put it; on its edge, not across it.
+      expect(name.x - p.at.x).toBeCloseTo(3.2);
+      expect(name.x - p.at.x).toBeLessThan(PLATFORM_LENGTH / 2);
+      expect(name.z - p.at.z).toBeCloseTo(away * (PLATFORM_WIDTH / 2));
+    }
   });
 
   test("a building for every group flow show names at a stage, of the group's kind", () => {

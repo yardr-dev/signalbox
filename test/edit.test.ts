@@ -1,15 +1,28 @@
 // What a visitor to the sandbox does to the demo's yard: where a stage can be
-// added (src/edit.ts), the description with one added, and the day that is
-// played from it again (src/demo.ts).
+// added (src/edit.ts), the description with one added, renamed or taken off,
+// and the day that is played from it again (src/demo.ts).
 import { describe, expect, test } from "vitest";
 import { DESCRIPTION, pageAlias, play, START, type Description, type Played } from "../src/demo";
-import { addStage, between, gaps, HIT, KINDS, pressed, REACH, Refusal, type Addition, type Mark } from "../src/edit";
-import { layout } from "../src/layout";
+import { added, addStage, between, gaps, HIT, KINDS, platformAt, pressed, REACH, Refusal, removeStage, renameStage, type Addition, type Gap, type Mark, type Removal, type Renaming } from "../src/edit";
+import { layout, PLATFORM_LENGTH, PLATFORM_WIDTH, type Platform } from "../src/layout";
 import { state } from "../src/replay";
+import type { Stage } from "../src/yard";
 
 // The edit the sandbox's first click makes: lint, run by an agent, between new
 // and review on wharf's default track.
 const lint: Addition = { depot: "wharf", flow: "default", after: "new", before: "review", kind: "agent", name: "lint" };
+
+// The sandbox's one track, and what the page makes of the bare yard by three
+// clicks: lint, run by an agent, where the track is one piece; then a person's
+// review before the end; then a script's scan in the first gap, which is now
+// between new and lint.
+const sandbox = { depot: "sandbox", flow: "default" } as const;
+function grown() {
+  const one = addStage(START, { ...sandbox, after: "new", before: "merged", kind: "agent", name: "lint" });
+  const two = addStage(one, { ...sandbox, after: "lint", before: "merged", kind: "person", name: "review" });
+  const three = addStage(two, { ...sandbox, after: "new", before: "lint", kind: "script", name: "scan" });
+  return { one, two, three };
+}
 
 const stagesOf = (d: Description, depot: string, flow: string) => d.flows[depot]!.find((f) => f.name === flow)!.stages;
 const planOf = (d: Description, id: string) => d.beads.find((b) => b.id === id)!.plan;
@@ -168,6 +181,28 @@ describe("the yard the sandbox opens on", () => {
     // No building, crew, tower or peer: a stage is where they come from.
     expect([l.sheds, l.boxes, l.towers, l.peers, l.sidings].map((list) => list.length)).toEqual([0, 0, 0, 0, 0]);
     expect(gaps(l).map((g) => [g.after, g.before])).toEqual([["new", "merged"]]);
+    // Both are the ends of the track: no platform of it is one to rename or take off.
+    expect(added(l)).toEqual([]);
+  });
+
+  test("a platform's slab is the platform's and no part of the track between: a press on it finds it, up to its edges and no further", () => {
+    const [first, last] = l.platforms;
+    const [gap] = gaps(l);
+    // The middle of the first platform is within REACH of the rail and in the gap, and yet it is on the platform.
+    expect(between(l, first!.at)).toEqual(gap);
+    expect(platformAt(l, first!.at)).toBe(first);
+    expect(platformAt(l, last!.at)).toBe(last);
+    // At each corner of the slab, and a hair past each side of it.
+    for (const [dx, dz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+      expect(platformAt(l, { x: first!.at.x + (dx * PLATFORM_LENGTH) / 2, z: first!.at.z + (dz * PLATFORM_WIDTH) / 2 })).toBe(first);
+    }
+    expect(platformAt(l, { x: first!.at.x + PLATFORM_LENGTH / 2 + 0.01, z: first!.at.z })).toBeUndefined();
+    expect(platformAt(l, { x: first!.at.x - PLATFORM_LENGTH / 2 - 0.01, z: first!.at.z })).toBeUndefined();
+    expect(platformAt(l, { x: first!.at.x, z: first!.at.z + PLATFORM_WIDTH / 2 + 0.01 })).toBeUndefined();
+    expect(platformAt(l, { x: first!.at.x, z: first!.at.z - PLATFORM_WIDTH / 2 - 0.01 })).toBeUndefined();
+    // The rail between the two platforms, and the rail beside a slab, are the track's.
+    expect(platformAt(l, gap!.at)).toBeUndefined();
+    expect(platformAt(l, { x: first!.at.x, z: gap!.at.z })).toBeUndefined();
   });
 
   test("has wagons moving from the first second: two come in within the first minute, and every bead goes through", () => {
@@ -189,13 +224,8 @@ describe("the yard the sandbox opens on", () => {
 });
 
 describe("a stage added to the bare yard, three times in a row", () => {
-  const at = { depot: "sandbox", flow: "default" } as const;
   const bare = JSON.stringify(START);
-  // lint, run by an agent, where the track is one piece; then a person's review before the end;
-  // then a script's scan in the first gap, which is now between new and lint.
-  const one = addStage(START, { ...at, after: "new", before: "merged", kind: "agent", name: "lint" });
-  const two = addStage(one, { ...at, after: "lint", before: "merged", kind: "person", name: "review" });
-  const three = addStage(two, { ...at, after: "new", before: "lint", kind: "script", name: "scan" });
+  const { one, two, three } = grown();
   const played = play(three, pageAlias);
   const l = layout(played.yard, played.layout);
 
@@ -238,7 +268,7 @@ describe("a stage added to the bare yard, three times in a row", () => {
     }
   });
 
-  test("every added stage has its building, of the kind its runner is, and a plus stands in each of the four gaps", () => {
+  test("every added stage has its building, of the kind its runner is, a platform to press, and a plus stands in each of the four gaps", () => {
     expect(l.sheds.map((s) => [s.group, s.kind])).toEqual([
       ["sandbox-scan", "works"],
       ["sandbox-lint", "hut"],
@@ -253,12 +283,183 @@ describe("a stage added to the bare yard, three times in a row", () => {
       ["lint", "review"],
       ["review", "merged"],
     ]);
+    // The three added platforms, and not the track's ends.
+    expect(added(l).map((p) => p.stage)).toEqual(["scan", "lint", "review"]);
   });
 
   test("a name is taken once: the ones added are refused again, and so are the start's own", () => {
     for (const name of ["lint", "review", "scan", "new", "merged"]) {
-      expect(() => addStage(three, { ...at, after: "new", before: "scan", kind: "agent", name }), name).toThrow(/has a stage named/);
+      expect(() => addStage(three, { ...sandbox, after: "new", before: "scan", kind: "agent", name }), name).toThrow(/has a stage named/);
     }
+  });
+});
+
+describe("a stage of the bare yard's track, renamed or taken off", () => {
+  const { one, two, three } = grown();
+  const stages = (d: Description) => stagesOf(d, "sandbox", "default");
+  const plans = (d: Description) => d.beads.map((b) => b.plan);
+  const kept = JSON.stringify(three);
+  // The stages a bead moves to on the day, in order.
+  const route = (p: Played, bead: string) => p.log.events.filter((e) => e.kind === "advanced" && e.bead === bead).map((e) => e.data?.to);
+  // Every order a list can be taken in.
+  const orders = (names: string[]): string[][] => (names.length < 2 ? [names] : names.flatMap((n, i) => orders([...names.slice(0, i), ...names.slice(i + 1)]).map((rest) => [n, ...rest])));
+
+  test("the only stage added, taken off, gives the bare yard back, to the byte", () => {
+    const back = removeStage(one, { ...sandbox, stage: "lint" });
+    expect(back).toEqual(START);
+    expect(JSON.stringify(back)).toBe(JSON.stringify(START));
+    expect(planOf(back, "sandbox-a3fk")).toEqual(["new 7"]);
+  });
+
+  test("a stage taken off from between others: what led to it leads on, and its steps, group and route go", () => {
+    const next = removeStage(three, { ...sandbox, stage: "lint" });
+    expect(stages(next).map((s) => s.stage)).toEqual(["new", "scan", "review", "merged"]);
+    expect(stages(next).map((s) => s.next)).toEqual([["scan"], ["review"], ["merged"], []]);
+    // The stages that stay are as they were, and so are the groups and routes, in their order.
+    expect(stages(next).find((s) => s.stage === "review")).toEqual(stages(three).find((s) => s.stage === "review"));
+    expect(next.groups.map((g) => g.name)).toEqual(["sandbox-review", "sandbox-scan"]);
+    expect(next.routes.map((r) => [r.stage, r.group])).toEqual([
+      ["review", "sandbox-review"],
+      ["scan", "sandbox-scan"],
+    ]);
+    for (const bead of next.beads) expect(bead.plan).toEqual([expect.stringMatching(/^new \d+$/), "scan 4", "review 4"]);
+    expect(JSON.stringify(three)).toBe(kept);
+  });
+
+  test.each(orders(["scan", "lint", "review"]))("the three taken off in turn, %s then %s then %s, give the bare yard's plans back", (...order) => {
+    let next = three;
+    for (const stage of order) next = removeStage(next, { ...sandbox, stage });
+    expect(plans(next)).toEqual(plans(START));
+    expect(next).toEqual(START);
+    expect(JSON.stringify(next)).toBe(JSON.stringify(START));
+  });
+
+  test("the day after a stage is taken off: wagons go on from the one before it, and its building and tower leave", () => {
+    const played = play(removeStage(three, { ...sandbox, stage: "lint" }), pageAlias);
+    for (const { id } of three.beads) expect(route(played, id)).toEqual(["scan", "review", "merged"]);
+    const l = layout(played.yard, played.layout);
+    expect(l.platforms.map((p) => p.stage)).toEqual(["new", "scan", "review", "merged"]);
+    // Lint was the one agent stage: its hut goes, and the tower of the provider with it.
+    expect(l.sheds.map((s) => [s.group, s.kind])).toEqual([
+      ["sandbox-scan", "works"],
+      ["sandbox-review", "station"],
+    ]);
+    expect(l.towers).toEqual([]);
+    expect(gaps(l).map((g) => [g.after, g.before])).toEqual([
+      ["new", "scan"],
+      ["scan", "review"],
+      ["review", "merged"],
+    ]);
+  });
+
+  // The bare yard with these stages on its track, as a hand might write them.
+  const written = (list: Stage[]): Description => ({ ...one, flows: { sandbox: [{ name: "default", stages: list }] } });
+
+  test("what led to a stage leads on to where it led, once, and never to itself", () => {
+    // New leads to lint and to merged, and lint to merged and back to new.
+    const knotted = written([
+      { stage: "new", next: ["lint", "merged"] },
+      { stage: "lint", group: "sandbox-lint", next: ["merged", "new"] },
+      { stage: "merged", next: [], terminal: true },
+    ]);
+    expect(stages(removeStage(knotted, { ...sandbox, stage: "lint" }))).toEqual([
+      { stage: "new", next: ["merged"] },
+      { stage: "merged", next: [], terminal: true },
+    ]);
+  });
+
+  test("a stage the flow marks terminal is an end of the track, whatever it leads on to", () => {
+    const looped = written([
+      { stage: "new", next: ["lint"] },
+      { stage: "lint", group: "sandbox-lint", next: ["merged"] },
+      { stage: "merged", next: ["lint"], terminal: true },
+    ]);
+    expect(() => removeStage(looped, { ...sandbox, stage: "merged" })).toThrow(/merged ends the track/);
+    expect(() => renameStage(looped, { ...sandbox, stage: "merged", name: "gone" })).toThrow(/merged ends the track/);
+  });
+
+  test("a stage renamed: the platform, what leads to it and each step of a plan; its group keeps its name, and its route is for the new one", () => {
+    const named = renameStage(three, { ...sandbox, stage: "review", name: "check" });
+    expect(stages(named).map((s) => s.stage)).toEqual(["new", "scan", "lint", "check", "merged"]);
+    expect(stages(named).map((s) => s.next)).toEqual([["scan"], ["lint"], ["check"], ["merged"], []]);
+    expect(stages(named).find((s) => s.stage === "check")).toEqual({ stage: "check", group: "sandbox-review", next: ["merged"] });
+    expect(named.groups).toEqual(three.groups);
+    expect(named.routes.map((r) => [r.stage, r.group])).toEqual([
+      ["lint", "sandbox-lint"],
+      ["check", "sandbox-review"],
+      ["scan", "sandbox-scan"],
+    ]);
+    expect(named.routes[1]).toEqual({ stage: "check", group: "sandbox-review", priority: 0, depot: "sandbox" });
+    for (const bead of named.beads) expect(bead.plan).toEqual([expect.stringMatching(/^new \d+$/), "scan 4", "lint 4", "check 4"]);
+    expect(JSON.stringify(three)).toBe(kept);
+  });
+
+  test("the day after a rename: wagons stop at the new name, at a platform that keeps its building", () => {
+    const named = renameStage(three, { ...sandbox, stage: "review", name: "check" });
+    const played = play(named, pageAlias);
+    for (const bead of named.beads) expect(route(played, bead.id)).toEqual(["scan", "lint", "check", "merged"]);
+    const l = layout(played.yard, played.layout);
+    expect(l.platforms.map((p) => p.stage)).toEqual(["new", "scan", "lint", "check", "merged"]);
+    expect(l.sheds.find((s) => s.platform === "sandbox/default/check")).toMatchObject({ group: "sandbox-review", kind: "station" });
+    // The person's group the stage was made with still takes the beads: a claim by it, at the stage.
+    expect(played.log.events.some((e) => e.kind === "claimed" && e.data?.group === "sandbox-review")).toBe(true);
+    const n = played.log.events.findIndex((e) => e.kind === "advanced" && e.data?.to === "check");
+    const at = state(played.yard, played.log, n + 1);
+    expect(layout({ ...played.yard, beads: at.beads, edges: at.edges }, played.layout).vehicles.some((v) => v.platform === "sandbox/default/check")).toBe(true);
+  });
+
+  test("a stage renamed and then taken off goes with the group it was made with: review, then check, then gone", () => {
+    const named = renameStage(two, { ...sandbox, stage: "review", name: "check" });
+    expect(removeStage(named, { ...sandbox, stage: "check" })).toEqual(one);
+    const back = removeStage(renameStage(three, { ...sandbox, stage: "review", name: "check" }), { ...sandbox, stage: "check" });
+    expect(back).toEqual(removeStage(three, { ...sandbox, stage: "review" }));
+    expect(back.groups.map((g) => g.name)).toEqual(["sandbox-lint", "sandbox-scan"]);
+    expect(back.routes.map((r) => r.group)).toEqual(["sandbox-lint", "sandbox-scan"]);
+    // Wagons go from lint straight to the end.
+    const played = play(removeStage(named, { ...sandbox, stage: "check" }), pageAlias);
+    for (const bead of one.beads) expect(route(played, bead.id)).toEqual(["lint", "merged"]);
+  });
+
+  test("a step that names a stage as the way on follows a rename, and names where a stage led when it is taken off", () => {
+    const sent: Description = { ...two, beads: [...two.beads, { id: "sandbox-x1ab", title: "A bead that names its way", at: "09:00", plan: ["new 5 done>lint", "lint 3 done>review", "review 3"] }] };
+    expect(planOf(renameStage(sent, { ...sandbox, stage: "lint", name: "check" }), "sandbox-x1ab")).toEqual(["new 5 done>check", "check 3 done>review", "review 3"]);
+    expect(planOf(removeStage(sent, { ...sandbox, stage: "lint" }), "sandbox-x1ab")).toEqual(["new 5 done>review", "review 3"]);
+    // A bead that goes by another depot is not asked.
+    const other: Description = { ...sent, depots: [...sent.depots, "elsewhere"], beads: [...sent.beads, { id: "elsewhere-y2cd", title: "A bead of a depot with no track", at: "09:00", plan: ["lint 3"] }] };
+    expect(planOf(removeStage(other, { ...sandbox, stage: "lint" }), "elsewhere-y2cd")).toEqual(["lint 3"]);
+    expect(planOf(renameStage(other, { ...sandbox, stage: "lint", name: "check" }), "elsewhere-y2cd")).toEqual(["lint 3"]);
+  });
+
+  test.each([
+    ["the stage where the track begins", { stage: "new" }, /new begins the track, and its ends stay as they are/],
+    ["the terminal stage", { stage: "merged" }, /merged ends the track, and its ends stay as they are/],
+    ["a stage the track has not", { stage: "nowhere" }, /default has no stage named nowhere/],
+    ["a track the depot has not", { flow: "nowhere" }, /sandbox has no track named nowhere/],
+    ["a depot the yard has not", { depot: "nowhere" }, /nowhere has no track named default/],
+  ] as [string, Partial<Removal>, RegExp][])("refuses to take off %s, with its reason", (_what, change, reason) => {
+    expect(() => removeStage(three, { ...sandbox, stage: "lint", ...change })).toThrow(Refusal);
+    expect(() => removeStage(three, { ...sandbox, stage: "lint", ...change })).toThrow(reason);
+    expect(JSON.stringify(three)).toBe(kept);
+  });
+
+  test.each([
+    ["the stage where the track begins", { stage: "new" }, /new begins the track, and its ends stay as they are/],
+    ["the terminal stage", { stage: "merged" }, /merged ends the track, and its ends stay as they are/],
+    ["a stage the track has not", { stage: "nowhere" }, /default has no stage named nowhere/],
+    ["a track the depot has not", { flow: "nowhere" }, /sandbox has no track named nowhere/],
+    ["a depot the yard has not", { depot: "nowhere" }, /nowhere has no track named default/],
+    ["a capital", { name: "Check" }, /starts with a letter/],
+    ["a figure first", { name: "9lives" }, /starts with a letter/],
+    ["no name", { name: "" }, /starts with a letter/],
+    ["a space", { name: "che ck" }, /starts with a letter/],
+    ["a mark", { name: "check!" }, /starts with a letter/],
+    ["a name another stage has", { name: "scan" }, /sandbox has a stage named scan already/],
+    ["a name an end of the track has", { name: "merged" }, /sandbox has a stage named merged already/],
+    ["the name it has", { name: "review" }, /sandbox has a stage named review already/],
+  ] as [string, Partial<Renaming>, RegExp][])("refuses to rename %s, with its reason", (_what, change, reason) => {
+    expect(() => renameStage(three, { ...sandbox, stage: "review", name: "check", ...change })).toThrow(Refusal);
+    expect(() => renameStage(three, { ...sandbox, stage: "review", name: "check", ...change })).toThrow(reason);
+    expect(JSON.stringify(three)).toBe(kept);
   });
 });
 
@@ -276,6 +477,8 @@ describe("where a stage can be added", () => {
     ]);
     // Decide stands beside the line, between new and review.
     expect(l.platforms.find((p) => p.key === "wharf/default/decide")?.siding).toBe(true);
+    // The platforms between the ends of the line are the ones to press: not the first, the terminal or the siding.
+    expect(added(l).filter((p) => p.depot === "wharf" && p.flow === "default").map((p) => p.stage)).toEqual(["new", "review", "approved"]);
   });
 
   test("a point on the track between the middles of two platforms is in their gap", () => {
@@ -316,25 +519,28 @@ describe("where a stage can be added", () => {
 
   test("a press is on the plus whose square it is in, whatever the zoom: HIT across and down, and the nearer where two meet", () => {
     const [first, second] = wharf;
-    const marks: Mark[] = [
-      { gap: first!, x: 100, y: 200 },
-      { gap: second!, x: 130, y: 200 },
+    const marks: Mark<Gap>[] = [
+      { of: first!, x: 100, y: 200 },
+      { of: second!, x: 130, y: 200 },
     ];
     expect(HIT).toBeGreaterThanOrEqual(44);
     // On a plus's middle, and at the edge of its square on every side.
-    expect(pressed(marks, { x: 100, y: 200 })?.gap).toBe(first);
-    for (const [x, y] of [[100 - HIT / 2, 200], [100, 200 - HIT / 2], [100, 200 + HIT / 2], [100 - HIT / 2, 200 + HIT / 2]] as const) expect(pressed(marks, { x, y })?.gap, `${x} ${y}`).toBe(first);
+    expect(pressed(marks, { x: 100, y: 200 })?.of).toBe(first);
+    for (const [x, y] of [[100 - HIT / 2, 200], [100, 200 - HIT / 2], [100, 200 + HIT / 2], [100 - HIT / 2, 200 + HIT / 2]] as const) expect(pressed(marks, { x, y })?.of, `${x} ${y}`).toBe(first);
     // A hair past it, on the side no other square is on, it is on none.
     expect(pressed(marks, { x: 100 - HIT / 2 - 0.5, y: 200 })).toBeUndefined();
     expect(pressed(marks, { x: 100, y: 200 - HIT / 2 - 0.5 })).toBeUndefined();
     expect(pressed(marks, { x: 100, y: 200 + HIT / 2 + 0.5 })).toBeUndefined();
     expect(pressed(marks, { x: 130 + HIT / 2 + 0.5, y: 200 })).toBeUndefined();
     // The squares overlap: between the two middles, the nearer one's.
-    expect(pressed(marks, { x: 114, y: 200 })?.gap).toBe(first);
-    expect(pressed(marks, { x: 116, y: 200 })?.gap).toBe(second);
+    expect(pressed(marks, { x: 114, y: 200 })?.of).toBe(first);
+    expect(pressed(marks, { x: 116, y: 200 })?.of).toBe(second);
     // Off the line between the middles, by the distance and not by the side.
-    expect(pressed(marks, { x: 118, y: 215 })?.gap).toBe(second);
-    expect(pressed(marks, { x: 112, y: 185 })?.gap).toBe(first);
+    expect(pressed(marks, { x: 118, y: 215 })?.of).toBe(second);
+    expect(pressed(marks, { x: 112, y: 185 })?.of).toBe(first);
     expect(pressed([], { x: 0, y: 0 })).toBeUndefined();
+    // A mark carries whatever it is of: a platform's is found the same way.
+    const platforms = l.platforms.filter((p) => p.depot === "wharf" && p.flow === "default" && !p.siding).map((of, i): Mark<Platform> => ({ of, x: 10 + 100 * i, y: 50 }));
+    expect(pressed(platforms, { x: 112, y: 60 })?.of.stage).toBe("new");
   });
 });

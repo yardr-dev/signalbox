@@ -14,9 +14,11 @@ import {
   faulted,
   HEADSHUNT,
   left,
+  nameAt,
   PEER_RAIL_Z,
   people,
   PLATFORM_LENGTH,
+  PLATFORM_WIDTH,
   SHED_WIDTH,
   SIDING_Z,
   stationName,
@@ -63,8 +65,7 @@ import type { Allowance, Bead, Provider, Quota } from "./yard";
 
 // Heights, and the few sizes layout.ts has no say in.
 export const GROUND_Y = -0.3;
-const PLATFORM_HEIGHT = 0.45;
-const PLATFORM_WIDTH = 1.4;
+export const PLATFORM_HEIGHT = 0.45;
 // A sign is this far from its building's middle, away from the track.
 const SIGN_Z = 1.3;
 // A source station's sign stands this far along its line past its neighbour's,
@@ -650,10 +651,8 @@ export function draw(l: Layout, kit: Kit, theme?: Theme, logo?: THREE.Texture): 
 
   for (const p of l.platforms) {
     root.add(block(p.terminal ? "terminal" : "platform", PLATFORM_LENGTH, PLATFORM_HEIGHT, PLATFORM_WIDTH, p.at.x, 0, p.at.z));
-    // On the platform's edge away from its track, at its right end: in the
-    // middle it would cover the wagons behind it, further left the sheds' names.
-    const edge = p.at.z + (p.siding ? -1 : 1) * (PLATFORM_WIDTH / 2);
-    root.add(label(p.stage, p.siding ? "stage siding" : "stage", p.at.x + 3.2, 0, edge));
+    const name = nameAt(p);
+    root.add(label(p.stage, p.siding ? "stage siding" : "stage", name.x, 0, name.z));
     if (p.signal) root.add(signal(p.at.x + PLATFORM_LENGTH / 2 - 0.4, p.at.z));
   }
 
