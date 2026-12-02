@@ -55,16 +55,18 @@
   on names what it led to first, and its group goes with the routes to the
   group. `renameStage` calls a stage something else: the stage, each next that
   names it, and each step that stands at it or names it as the way on. Its
-  group follows when it is the `<depot>-<name>` that `addStage` gave: it takes
-  the new name in the list, in the stage and in each route to it, so the
-  building's sign says the new name and the old name is free for a stage added
-  next. A stage the sandbox did not add keeps its group, which other stages
-  may have as well. The route to the stage follows it, or the platform would
-  lose its building. Both refuse the two ends of the track, the stage where it
-  begins and the terminal one, and `renameStage` refuses a name as `addStage`
-  does. `between` says which two platforms of a track a place
-  on the ground is between, from the layout's platform positions: near the
-  track's centre line, between the middles of the two, a siding left out.
+  group follows: it takes the new name in the list, in the stage and in each
+  route to it, so the building's sign says the new name and the old name is
+  free for a stage added next. The route to the stage follows it, or the
+  platform would lose its building. Both change only a stage that `addStage`
+  put on a track, which is one whose group is the `<depot>-<stage>` it gave.
+  Any other stage came with the yard, and its group may be shared with other
+  stages and depots, so both refuse it, as they refuse the two ends of the
+  track, the stage where it begins and the terminal one. `renameStage` refuses
+  a name as `addStage` does, for the stage and for its group. `between` says
+  which two platforms of a track a place on the ground is between, from the
+  layout's platform positions: near the track's centre line, between the
+  middles of the two, a siding left out.
   `added` lists the platforms between a track's ends, the ones a visitor may
   rename or take off, and `platformAt` says which platform a place on the
   ground is on: over its slab, which is no part of the track between

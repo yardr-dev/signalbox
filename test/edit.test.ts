@@ -285,6 +285,11 @@ describe("a stage added to the bare yard, three times in a row", () => {
     ]);
     // The three added platforms, and not the track's ends.
     expect(added(l).map((p) => p.stage)).toEqual(["scan", "lint", "review"]);
+    // Each is one a visitor may rename or take off, since the group it was given is the one a change looks for.
+    for (const { stage } of added(l)) {
+      expect(() => renameStage(three, { ...sandbox, stage, name: `${stage}x` }), stage).not.toThrow();
+      expect(() => removeStage(three, { ...sandbox, stage }), stage).not.toThrow();
+    }
   });
 
   test("a name is taken once: the ones added are refused again, and so are the start's own", () => {
@@ -355,6 +360,17 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
   // The bare yard with these stages on its track, as a hand might write them.
   const written = (list: Stage[]): Description => ({ ...one, flows: { sandbox: [{ name: "default", stages: list }] } });
 
+  // A stage the sandbox did not add: its group has another name, and other stages may have it as well.
+  const own: Description = {
+    ...written([
+      { stage: "new", next: ["lint"] },
+      { stage: "lint", group: "builders", next: ["merged"] },
+      { stage: "merged", next: [], terminal: true },
+    ]),
+    groups: [{ name: "builders", runner: "manual", limit: 2, members: ["visitor"] }],
+    routes: [{ stage: "lint", group: "builders", priority: 0, depot: "sandbox" }],
+  };
+
   test("what led to a stage leads on to where it led, once, and never to itself", () => {
     // New leads to lint and to merged, and lint to merged and back to new.
     const knotted = written([
@@ -393,6 +409,10 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
     ]);
     expect(named.routes[1]).toEqual({ stage: "check", group: "sandbox-check", priority: 0, depot: "sandbox" });
     for (const bead of named.beads) expect(bead.plan).toEqual([expect.stringMatching(/^new \d+$/), "scan 4", "lint 4", "check 4"]);
+    // Renamed again, it is not refused. Its group went with the name, and is the one a change looks for.
+    const again = renameStage(named, { ...sandbox, stage: "check", name: "look" });
+    expect(stages(again).find((s) => s.stage === "look")).toEqual({ stage: "look", group: "sandbox-look", next: ["merged"] });
+    expect(again.groups.map((g) => g.name)).toEqual(["sandbox-lint", "sandbox-look", "sandbox-scan"]);
     expect(JSON.stringify(three)).toBe(kept);
   });
 
@@ -410,23 +430,6 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
     const n = played.log.events.findIndex((e) => e.kind === "advanced" && e.data?.to === "check");
     const at = state(played.yard, played.log, n + 1);
     expect(layout({ ...played.yard, beads: at.beads, edges: at.edges }, played.layout).vehicles.some((v) => v.platform === "sandbox/default/check")).toBe(true);
-  });
-
-  test("a stage whose group is not named for it keeps the group when it is renamed, and its route follows the stage", () => {
-    // A stage the sandbox did not add: its group has another name, and other stages may have it as well.
-    const own: Description = {
-      ...written([
-        { stage: "new", next: ["lint"] },
-        { stage: "lint", group: "builders", next: ["merged"] },
-        { stage: "merged", next: [], terminal: true },
-      ]),
-      groups: [{ name: "builders", runner: "manual", limit: 2, members: ["visitor"] }],
-      routes: [{ stage: "lint", group: "builders", priority: 0, depot: "sandbox" }],
-    };
-    const named = renameStage(own, { ...sandbox, stage: "lint", name: "check" });
-    expect(stages(named).find((s) => s.stage === "check")).toEqual({ stage: "check", group: "builders", next: ["merged"] });
-    expect(named.groups).toEqual(own.groups);
-    expect(named.routes).toEqual([{ stage: "check", group: "builders", priority: 0, depot: "sandbox" }]);
   });
 
   test("a stage renamed and then taken off goes with its group and its route: review, then check, then gone", () => {
@@ -485,16 +488,28 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
     expect(planOf(renameStage(other, { ...sandbox, stage: "lint", name: "check" }), "elsewhere-y2cd")).toEqual(["lint 3"]);
   });
 
+  // Both change only a stage the sandbox added. A row runs on the yard grown above unless it names another: the demo's,
+  // where groups are shared and routes name a depot, or the track written by hand. Each is refused with the reason the
+  // page shows, and the yard it ran on is as it was.
+  const came = (stage: string) => new RegExp(`${stage} came with the yard, and only a stage you added can change`);
+  // The demo with a stage of a visitor's on wharf's track, whose group is its own.
+  const linted = addStage(DESCRIPTION, lint);
+
   test.each([
     ["the stage where the track begins", { stage: "new" }, /new begins the track, and its ends stay as they are/],
     ["the terminal stage", { stage: "merged" }, /merged ends the track, and its ends stay as they are/],
     ["a stage the track has not", { stage: "nowhere" }, /default has no stage named nowhere/],
     ["a track the depot has not", { flow: "nowhere" }, /sandbox has no track named nowhere/],
     ["a depot the yard has not", { depot: "nowhere" }, /nowhere has no track named default/],
-  ] as [string, Partial<Removal>, RegExp][])("refuses to take off %s, with its reason", (_what, change, reason) => {
-    expect(() => removeStage(three, { ...sandbox, stage: "lint", ...change })).toThrow(Refusal);
-    expect(() => removeStage(three, { ...sandbox, stage: "lint", ...change })).toThrow(reason);
-    expect(JSON.stringify(three)).toBe(kept);
+    // Its group, wharf-reviewers, is every depot's review group, and the other depots' reviews would lose it.
+    ["a stage the demo came with", { depot: "wharf", stage: "review" }, came("review"), DESCRIPTION],
+    ["a stage whose group is not named for it", { stage: "lint" }, came("lint"), own],
+  ] as [string, Partial<Removal>, RegExp, Description?][])("refuses to take off %s, with its reason", (_what, change, reason, yard = three) => {
+    const was = JSON.stringify(yard);
+    expect(() => removeStage(yard, { ...sandbox, stage: "lint", ...change })).toThrow(Refusal);
+    expect(() => removeStage(yard, { ...sandbox, stage: "lint", ...change })).toThrow(reason);
+    expect(JSON.stringify(yard)).toBe(was);
+    expect(JSON.stringify(DESCRIPTION)).toBe(untouched);
   });
 
   test.each([
@@ -511,10 +526,17 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
     ["a name another stage has", { name: "scan" }, /sandbox has a stage named scan already/],
     ["a name an end of the track has", { name: "merged" }, /sandbox has a stage named merged already/],
     ["the name it has", { name: "review" }, /sandbox has a stage named review already/],
-  ] as [string, Partial<Renaming>, RegExp][])("refuses to rename %s, with its reason", (_what, change, reason) => {
-    expect(() => renameStage(three, { ...sandbox, stage: "review", name: "check", ...change })).toThrow(Refusal);
-    expect(() => renameStage(three, { ...sandbox, stage: "review", name: "check", ...change })).toThrow(reason);
-    expect(JSON.stringify(three)).toBe(kept);
+    // Its group is every depot's review group, so five routes would be renamed with it and their platforms lose their building.
+    ["a stage the demo came with", { depot: "wharf", stage: "review" }, came("review"), DESCRIPTION],
+    ["a stage whose group is not named for it", { stage: "lint" }, came("lint"), own],
+    // No stage has the name, but a group does: addStage refuses it for the same reason.
+    ["a name that is a group's", { depot: "wharf", stage: "lint", name: "builders" }, /The yard has a group named wharf-builders already/, linted],
+  ] as [string, Partial<Renaming>, RegExp, Description?][])("refuses to rename %s, with its reason", (_what, change, reason, yard = three) => {
+    const was = JSON.stringify(yard);
+    expect(() => renameStage(yard, { ...sandbox, stage: "review", name: "check", ...change })).toThrow(Refusal);
+    expect(() => renameStage(yard, { ...sandbox, stage: "review", name: "check", ...change })).toThrow(reason);
+    expect(JSON.stringify(yard)).toBe(was);
+    expect(JSON.stringify(DESCRIPTION)).toBe(untouched);
   });
 });
 
