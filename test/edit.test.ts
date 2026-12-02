@@ -378,37 +378,58 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
     expect(() => renameStage(looped, { ...sandbox, stage: "merged", name: "gone" })).toThrow(/merged ends the track/);
   });
 
-  test("a stage renamed: the platform, what leads to it and each step of a plan; its group keeps its name, and its route is for the new one", () => {
+  test("a stage renamed: the platform, what leads to it and each step of a plan; its group and its route are for the new name", () => {
     const named = renameStage(three, { ...sandbox, stage: "review", name: "check" });
     expect(stages(named).map((s) => s.stage)).toEqual(["new", "scan", "lint", "check", "merged"]);
     expect(stages(named).map((s) => s.next)).toEqual([["scan"], ["lint"], ["check"], ["merged"], []]);
-    expect(stages(named).find((s) => s.stage === "check")).toEqual({ stage: "check", group: "sandbox-review", next: ["merged"] });
-    expect(named.groups).toEqual(three.groups);
+    expect(stages(named).find((s) => s.stage === "check")).toEqual({ stage: "check", group: "sandbox-check", next: ["merged"] });
+    // The group is the same one under its new name, where it stood in the list.
+    expect(named.groups.map((g) => g.name)).toEqual(["sandbox-lint", "sandbox-check", "sandbox-scan"]);
+    expect(named.groups[1]).toEqual({ name: "sandbox-check", runner: "manual", limit: 2, members: ["visitor"] });
     expect(named.routes.map((r) => [r.stage, r.group])).toEqual([
       ["lint", "sandbox-lint"],
-      ["check", "sandbox-review"],
+      ["check", "sandbox-check"],
       ["scan", "sandbox-scan"],
     ]);
-    expect(named.routes[1]).toEqual({ stage: "check", group: "sandbox-review", priority: 0, depot: "sandbox" });
+    expect(named.routes[1]).toEqual({ stage: "check", group: "sandbox-check", priority: 0, depot: "sandbox" });
     for (const bead of named.beads) expect(bead.plan).toEqual([expect.stringMatching(/^new \d+$/), "scan 4", "lint 4", "check 4"]);
     expect(JSON.stringify(three)).toBe(kept);
   });
 
-  test("the day after a rename: wagons stop at the new name, at a platform that keeps its building", () => {
+  test("the day after a rename: wagons stop at the new name, at a platform that keeps its building, whose group has the new name too", () => {
     const named = renameStage(three, { ...sandbox, stage: "review", name: "check" });
     const played = play(named, pageAlias);
     for (const bead of named.beads) expect(route(played, bead.id)).toEqual(["scan", "lint", "check", "merged"]);
     const l = layout(played.yard, played.layout);
     expect(l.platforms.map((p) => p.stage)).toEqual(["new", "scan", "lint", "check", "merged"]);
-    expect(l.sheds.find((s) => s.platform === "sandbox/default/check")).toMatchObject({ group: "sandbox-review", kind: "station" });
-    // The person's group the stage was made with still takes the beads: a claim by it, at the stage.
-    expect(played.log.events.some((e) => e.kind === "claimed" && e.data?.group === "sandbox-review")).toBe(true);
+    // The building's sign says its group: the platform's name, with the depot's before it.
+    expect(l.sheds.find((s) => s.platform === "sandbox/default/check")).toMatchObject({ group: "sandbox-check", kind: "station" });
+    // The person's group takes the beads under its new name: a claim by it, at the stage, and none by the old one.
+    expect(played.log.events.some((e) => e.kind === "claimed" && e.data?.group === "sandbox-check")).toBe(true);
+    expect(played.log.events.some((e) => e.data?.group === "sandbox-review")).toBe(false);
     const n = played.log.events.findIndex((e) => e.kind === "advanced" && e.data?.to === "check");
     const at = state(played.yard, played.log, n + 1);
     expect(layout({ ...played.yard, beads: at.beads, edges: at.edges }, played.layout).vehicles.some((v) => v.platform === "sandbox/default/check")).toBe(true);
   });
 
-  test("a stage renamed and then taken off goes with the group it was made with: review, then check, then gone", () => {
+  test("a stage whose group is not named for it keeps the group when it is renamed, and its route follows the stage", () => {
+    // A stage the sandbox did not add: its group has another name, and other stages may have it as well.
+    const own: Description = {
+      ...written([
+        { stage: "new", next: ["lint"] },
+        { stage: "lint", group: "builders", next: ["merged"] },
+        { stage: "merged", next: [], terminal: true },
+      ]),
+      groups: [{ name: "builders", runner: "manual", limit: 2, members: ["visitor"] }],
+      routes: [{ stage: "lint", group: "builders", priority: 0, depot: "sandbox" }],
+    };
+    const named = renameStage(own, { ...sandbox, stage: "lint", name: "check" });
+    expect(stages(named).find((s) => s.stage === "check")).toEqual({ stage: "check", group: "builders", next: ["merged"] });
+    expect(named.groups).toEqual(own.groups);
+    expect(named.routes).toEqual([{ stage: "check", group: "builders", priority: 0, depot: "sandbox" }]);
+  });
+
+  test("a stage renamed and then taken off goes with its group and its route: review, then check, then gone", () => {
     const named = renameStage(two, { ...sandbox, stage: "review", name: "check" });
     expect(removeStage(named, { ...sandbox, stage: "check" })).toEqual(one);
     const back = removeStage(renameStage(three, { ...sandbox, stage: "review", name: "check" }), { ...sandbox, stage: "check" });
@@ -418,6 +439,40 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
     // Wagons go from lint straight to the end.
     const played = play(removeStage(named, { ...sandbox, stage: "check" }), pageAlias);
     for (const bead of one.beads) expect(route(played, bead.id)).toEqual(["lint", "merged"]);
+  });
+
+  test("the name a renamed stage had is free again: review is added, renamed check, and added again", () => {
+    const first = addStage(START, { ...sandbox, after: "new", before: "merged", kind: "person", name: "review" });
+    const named = renameStage(first, { ...sandbox, stage: "review", name: "check" });
+    // Refused before the group followed the name: "The yard has a group named sandbox-review already".
+    const again = addStage(named, { ...sandbox, after: "check", before: "merged", kind: "agent", name: "review" });
+    expect(stages(again).map((s) => [s.stage, s.group])).toEqual([
+      ["new", undefined],
+      ["check", "sandbox-check"],
+      ["review", "sandbox-review"],
+      ["merged", undefined],
+    ]);
+    expect(again.groups.map((g) => [g.name, g.runner])).toEqual([
+      ["sandbox-check", "manual"],
+      ["sandbox-review", "herdr"],
+    ]);
+    expect(again.routes.map((r) => [r.stage, r.group])).toEqual([
+      ["check", "sandbox-check"],
+      ["review", "sandbox-review"],
+    ]);
+    // Each platform has the building of its own group, and wagons stop at both.
+    const played = play(again, pageAlias);
+    expect(layout(played.yard, played.layout).sheds.map((s) => [s.platform, s.group])).toEqual([
+      ["sandbox/default/check", "sandbox-check"],
+      ["sandbox/default/review", "sandbox-review"],
+    ]);
+    for (const bead of again.beads) expect(route(played, bead.id)).toEqual(["check", "review", "merged"]);
+    // Either one taken off leaves the other's group and route.
+    for (const [gone, left] of [["check", "review"], ["review", "check"]] as const) {
+      const rest = removeStage(again, { ...sandbox, stage: gone });
+      expect(rest.groups.map((g) => g.name), gone).toEqual([`sandbox-${left}`]);
+      expect(rest.routes.map((r) => [r.stage, r.group]), gone).toEqual([[left, `sandbox-${left}`]]);
+    }
   });
 
   test("a step that names a stage as the way on follows a rename, and names where a stage led when it is taken off", () => {

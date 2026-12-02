@@ -55,10 +55,14 @@
   on names what it led to first, and its group goes with the routes to the
   group. `renameStage` calls a stage something else: the stage, each next that
   names it, and each step that stands at it or names it as the way on. Its
-  group keeps its name, and the route to it follows the stage, or the platform
-  would lose its building. Both refuse the two ends of the track, the stage
-  where it begins and the terminal one, and `renameStage` refuses a name as
-  `addStage` does. `between` says which two platforms of a track a place
+  group follows when it is the `<depot>-<name>` that `addStage` gave: it takes
+  the new name in the list, in the stage and in each route to it, so the
+  building's sign says the new name and the old name is free for a stage added
+  next. A stage the sandbox did not add keeps its group, which other stages
+  may have as well. The route to the stage follows it, or the platform would
+  lose its building. Both refuse the two ends of the track, the stage where it
+  begins and the terminal one, and `renameStage` refuses a name as `addStage`
+  does. `between` says which two platforms of a track a place
   on the ground is between, from the layout's platform positions: near the
   track's centre line, between the middles of the two, a siding left out.
   `added` lists the platforms between a track's ends, the ones a visitor may

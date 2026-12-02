@@ -106,9 +106,10 @@ function stageToChange(track: Flow, stage: string): { at: Stage; way: string } {
 // The description with a stage added to a track, between two neighbouring
 // platforms of it. The stage stands in the flow after `after`, which leads on
 // to it instead of `before`, and it leads to `before`. It has a group of its
-// own, `<depot>-<name>`, and the route to it. Every bead that went from
-// `after` to `before` on the day goes by the new stage, and stands there
-// MINUTES. The description given is not changed.
+// own, `<depot>-<name>`, which renameStage keeps named for the stage, and the
+// route to it. Every bead that went from `after` to `before` on the day goes
+// by the new stage, and stands there MINUTES. The description given is not
+// changed.
 export function addStage(description: Description, add: Addition): Description {
   const { depot, after, before, kind, name } = add;
   if (!NAME.test(name)) throw new Refusal(NAME_RULE);
@@ -189,8 +190,8 @@ export function removeStage(description: Description, remove: Removal): Descript
   return {
     ...description,
     flows: { ...description.flows, [depot]: flows.map((f) => (f === track ? { ...f, stages } : f)) },
-    // The group the stage has, which is not `<depot>-<stage>` once it has been
-    // renamed.
+    // The group the stage has, not `<depot>-<stage>` worked out again: a stage
+    // the sandbox did not add has a group by another name.
     groups: description.groups.filter((g) => g.name !== gone.group),
     routes: description.routes.filter((r) => r.group !== gone.group),
     beads,
@@ -204,10 +205,14 @@ export interface Renaming extends Removal {
 
 // The description with a stage of a track called something else: the stage,
 // each next that names it, and each step of a plan that stands at it or names
-// it as the way on. The name is one addStage takes. The stage's group keeps its
-// name, and the route to it keeps the group, but routes the new name, or the
-// platform would lose its building and its crew. Where the track begins and
-// where it ends stay: those are refused. The description given is not changed.
+// it as the way on. The name is one addStage takes. The stage's group follows
+// when it is the `<depot>-<stage>` addStage gave it: it is `<depot>-<name>` in
+// the list, in the stage and in each route to it, so the sign of its building
+// says the new name and the old one is free for a stage added next. A stage
+// the sandbox did not add has a group by another name, and keeps it. The route
+// to the stage is for the new name, or the platform would lose its building
+// and its crew. Where the track begins and where it ends stay: those are
+// refused. The description given is not changed.
 export function renameStage(description: Description, rename: Renaming): Description {
   const { depot, stage, name } = rename;
   if (!NAME.test(name)) throw new Refusal(NAME_RULE);
@@ -215,14 +220,27 @@ export function renameStage(description: Description, rename: Renaming): Descrip
   const { at } = stageToChange(track, stage);
   vacant(flows, depot, name);
 
+  // No check, as addStage has one, that `<depot>-<name>` is free: in the
+  // sandbox every group is an added stage's, so only a stage called `name`
+  // could have it, and vacant has seen that there is none.
+  const follows = at.group === `${depot}-${stage}`;
+  const group = `${depot}-${name}`;
   const call = (n: string) => (n === stage ? name : n);
-  const stages = track.stages.map((s) => ({ ...s, stage: call(s.stage), ...(s.next !== undefined ? { next: s.next.map(call) } : {}) }));
+  const stages = track.stages.map((s) => ({
+    ...s,
+    stage: call(s.stage),
+    ...(s === at && follows ? { group } : {}),
+    ...(s.next !== undefined ? { next: s.next.map(call) } : {}),
+  }));
   const beads = description.beads.map((bead): Spec => (travels(bead, depot, flows, track) ? { ...bead, plan: bead.plan.map((text) => renamed(text, stage, name)) } : bead));
 
   return {
     ...description,
     flows: { ...description.flows, [depot]: flows.map((f) => (f === track ? { ...f, stages } : f)) },
-    routes: description.routes.map((r) => (r.stage === stage && r.group === at.group ? { ...r, stage: name } : r)),
+    // Renamed where it stands: addStage puts a group last so as not to change
+    // which provider is met first, and a rename does not either.
+    groups: follows ? description.groups.map((g) => (g.name === at.group ? { ...g, name: group } : g)) : description.groups,
+    routes: description.routes.map((r) => (r.group === at.group ? { ...r, ...(r.stage === stage ? { stage: name } : {}), ...(follows ? { group } : {}) } : r)),
     beads,
   };
 }
