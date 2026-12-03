@@ -59,8 +59,6 @@ const time = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-dig
 // bottom edge (src/style.css says the same).
 const coarse = window.matchMedia("(pointer: coarse)");
 const narrow = window.matchMedia("(max-width: 599px)");
-// Where the bar wraps, which src/style.css says as well.
-const phone = window.matchMedia("(max-width: 640px)");
 
 // How far a pointer may move between down and up and still have tapped. A
 // finger wanders more than a mouse does; the picture pans by as much, which the
@@ -161,11 +159,13 @@ async function start() {
     const { w, h } = view.resize();
     renderer.setSize(w, h);
     labels.setSize(w, h);
-    // At phone width the bar wraps (src/style.css), taller than the 54px the
-    // style sheet leaves for one row, so the note stands above it by its height.
-    // fit and a resize both come through here, and fit reads where the note is.
-    // Above phone width the 54px stands, as it always did.
-    note.style.bottom = phone.matches ? `${bar.offsetHeight + 8}px` : "";
+    // The note stands above the bar by the bar's height, at any width: at phone
+    // width the bar wraps, and on a touch screen its buttons are 48px
+    // (src/style.css), so it is taller than the 54px the style sheet leaves for
+    // the main page's bar. fit and a resize both come through here, and fit
+    // reads where the note is. The style sheet's 54px stands until this first
+    // runs.
+    note.style.bottom = `${bar.offsetHeight + 8}px`;
     return { w, h };
   };
   // What the first view holds. A board is three tracks deep, whatever it has,

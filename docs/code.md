@@ -189,15 +189,22 @@
   and the bar, and the two numbers the page asks of the GPU. `src/main.ts` is the
   page: labels, the bead under the pointer, the card
   of the bead that was clicked, the bar, the arrivals board: the beads in
-  progress and when they are expected, over the yard.
+  progress and when they are expected, over the yard. On a phone or a touch
+  screen the bar's buttons are 48 px each way, the design system's phone rule,
+  as the sandbox's form has it, and the note, the card and the board stand
+  clear of the taller bar.
   `sandbox.html` and `src/sandbox.ts` are the sandbox page: `START` played
   in the browser and drawn as the main page draws it, looked at through the
   same view, with a bar of its own that says the yard is made up and nothing
-  is saved. At 640 px wide or less the bar wraps so its controls stay on
-  screen. At 390 px, Play, the label and the speeds share the top row, with
-  the scrubber and the clock below; at narrower widths the controls can use
-  another row. The label then says only "Made up", the line of the last event
-  is left out, and the page stands the note above the bar by the bar's height.
+  is saved. Above 640 px wide the bar is one row: 42 px tall with a mouse, 66 px
+  on a touch screen. Only the line of the last event and the scrubber give way,
+  and up to 720 px the label says only "Made up", for the whole of it does not
+  fit beside the rest. At 640 px or less the bar wraps so its controls stay on
+  screen. At 390 px, Play, the
+  label and the speeds share the top row, with the scrubber and the clock
+  below; at narrower widths the controls can use another row, and the line of
+  the last event is left out. The page stands the note above the bar by the
+  bar's height, at any width.
   It opens playing. A plus stands on every gap of the track all the
   time, held up on a stem above the rail so that it lies over no platform or
   wagon, and the track that has had nothing added says what to do. A tap or a

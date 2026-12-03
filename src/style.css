@@ -214,7 +214,10 @@ body.replay #note {
   background: var(--ink);
 }
 
-#play {
+/* Play and Pause are as wide as each other, so the bar does not shift when it is
+   pressed. The bar's id is in the selector so that the 48px of a touch screen
+   (below) does not lower it. */
+#bar #play {
   min-width: 56px;
 }
 
@@ -904,7 +907,11 @@ body.sandbox {
 
 /* A phone, or any window a finger works: the design system's phone roles
    (tokens/typography.css, tokens/spacing.css), 48px controls, and a name at
-   16px, below which iOS Safari zooms the page when the field takes focus. */
+   16px, below which iOS Safari zooms the page when the field takes focus. The
+   player's bar follows it too, on both pages: its buttons are 48px each way,
+   and the speeds 8px apart, so the bar is 66px tall for one row. The main page's
+   note, card and board are set clear of it below; the sandbox's note stands by
+   the bar's own height (size in src/sandbox.ts). */
 @media (max-width: 599px), (pointer: coarse) {
   #add {
     gap: 16px;
@@ -933,6 +940,35 @@ body.sandbox {
   #add input[type="text"] {
     height: 48px;
   }
+
+  #bar button {
+    min-height: 48px;
+    min-width: 48px;
+  }
+
+  #speeds {
+    gap: 8px;
+  }
+
+  /* The sandbox's first row at phone width, Play, the label and the speeds,
+     needs 386px with its items 8px apart (a step of the design system's
+     spacing, as the speeds are) and 390px with them 10px apart: on a phone 390px
+     wide the speeds would stand in a row of their own, and the bar be three rows
+     tall. Narrower than 386px it is three rows all the same. */
+  body.sandbox #bar {
+    gap: 8px;
+  }
+
+  /* The note, the card and the board stand clear of a bar of 42px. The bar is
+     66px here, 24px taller. */
+  body.replay #note {
+    bottom: 74px;
+  }
+
+  body.replay #card,
+  body.replay #board {
+    max-height: calc(100% - 98px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -951,25 +987,57 @@ body.sandbox #yard {
   user-select: none;
 }
 
+/* Above 640px the bar is one row: 42px with a mouse, 66px with a coarse pointer.
+   Only the line of the last event and the scrubber give way. The label used to
+   shrink with the event line, which asks for a third of the row, until it
+   wrapped onto two or three lines and the bar grew over the note. It now keeps
+   its width on one line, and a button and the clock with it, as at phone width
+   on the main page (above). The event line and scrubber share what is left; the
+   scrubber keeps its 80px, and the line shrinks to nothing before anything else
+   does, with its ellipsis. */
+body.sandbox #bar button,
+body.sandbox #demo,
+body.sandbox #clock {
+  flex: none;
+  white-space: nowrap;
+}
+
+body.sandbox #event {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* The whole label, "Made up · nothing is saved", needs a row of about 665px
+   with no line of the last event: Play 56, the label 173, the speeds 178, the
+   scrubber's 80 at least, the clock 98, and the gaps and the padding. On a touch
+   screen, where the buttons are 48px (below), it needs about 695px. So up to
+   720px the label stops at "Made up" (its title says the rest), and the whole
+   of it comes with about 55px to spare, 25px on touch, for a face wider than
+   the one this was measured in. */
+@media (max-width: 720px) {
+  body.sandbox #demo .saved {
+    display: none;
+  }
+}
+
 /* The bar at phone width. The main page's bar scrolls sideways there (above),
    which leaves the scrubber and the clock off the edge with nothing to say
    they are there, and on this page scrubbing the day is the point. So the bar
    wraps: at 390px Play, the label and the speeds fit in the first row, with
    the scrubber and clock below; at narrower widths the controls can take
-   another row. For the first row to fit in 390px the label stops
-   at "Made up" (its title says the rest), and the line of the last event,
-   which would take a third of the second row, is left out. The scrubber is at
-   least half the bar, so from 444px up it does not squeeze in beside the
-   speeds and leave the clock alone below. The bar is then taller than the
-   54px that body.replay leaves for one row. The page stands the note above it
-   by the bar's own height (size in src/sandbox.ts). */
+   another row. For the first row to fit in 390px the label stops at "Made up"
+   (the rule above), and the line of the last event, which would take a third of
+   the second row, is left out. The scrubber is at least half the bar, so from
+   444px up it does not squeeze in beside the speeds and leave the clock alone
+   below. The bar is then taller than the 54px that body.replay leaves for one
+   row. The page stands the note above the bar by its own height, at any width
+   (size in src/sandbox.ts). */
 @media (max-width: 640px) {
   body.sandbox #bar {
     flex-wrap: wrap;
     overflow-x: visible;
   }
 
-  body.sandbox #demo .saved,
   body.sandbox #event {
     display: none;
   }
