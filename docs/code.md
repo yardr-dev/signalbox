@@ -63,7 +63,29 @@
   Any other stage came with the yard, and its group may be shared with other
   stages and depots, so both refuse it, as they refuse the two ends of the
   track, the stage where it begins and the terminal one. `renameStage` refuses
-  a name as `addStage` does, for the stage and for its group. `between` says
+  a name as `addStage` does, for the stage and for its group. `addLink` gives a
+  stage that was added a way back: an outcome, named as a session ends with
+  it, that sends a bead to a stage before it on the track, as a review's
+  `changes` sends work back to `new`. The stage's `outcomes` map, which a
+  stage of the description may have beside its next, gets `outcome: to`, and
+  its next gets `to`. Of the beads whose plan passes the stage, those with
+  `chance(id + stage)` under a third go back once: their step at the stage
+  names the outcome and `to` as the way on, and the steps from `to` up to the
+  stage again follow it with the minutes halved, odd ones up, before the rest
+  of the plan. The wagon's run back on the return line is the picture, and
+  nothing else is drawn. A bead goes back at most once at a stage, so a second
+  outcome of a stage takes beads that the outcome's name picks from those the
+  first did not take. It refuses the track's two ends and a stage that came
+  with the yard, a `to` that does not stand before the stage on the main line,
+  an outcome name that is not a stage's kind of name, and an outcome the stage
+  has. `removeLink` takes one off, plans included: the copy that followed each
+  step that named the outcome goes with it, so that `addLink` and `removeLink`
+  of one link give the description back to the byte. `removeStage` takes a
+  stage's links first, its own and those that go to it, and `renameStage`
+  renames them: a stage keeps its own, and a way back to it goes to its new
+  name. `earlier` and
+  `linksOf` are what the card asks: the stages a stage can send wagons back to,
+  and the ways back it has. `between` says
   which two platforms of a track a place on the ground is between, from the
   layout's platform positions: near the track's centre line, between the
   middles of the two, a siding left out.
@@ -104,7 +126,9 @@
   The static page and the tests only read it.
   Delete it to have that yard laid out afresh. The demo's is written with
   the demo, from slot 0.
-- `src/yard.ts`: the shape of the snapshot, and of `quota.json`.
+- `src/yard.ts`: the shape of the snapshot, and of `quota.json`. A stage may
+  have `outcomes`, the ways back a visitor to the sandbox gives it: only a
+  description has them, for `src/project.ts` keeps of a stage the fields it names.
 - `src/layout.ts`: from the structure to positions, one pure function. A
   flow's stages stand in the order a bead travels them, its terminal stage
   last. A depot, a flow, a peer and a tower with a slot in `layout.json` keep
@@ -213,7 +237,10 @@
   page, so it is as easy to hit at any zoom) or on the track between two
   platforms opens a form: agent, person or script, and a name. A tap or a
   click on a platform that was added opens the same form as a stage's card,
-  with its name, Rename and Remove. A platform is pressed at its middle and at
+  with its name, Rename and Remove, and the stage's ways back above its
+  buttons: each it has, with Remove, then "Send back to", a choice of the stages
+  before it, an outcome's name (`changes` to begin with) and Add. Enter in the
+  outcome's name is that Add, not Rename. A platform is pressed at its middle and at
   its name, a square of 48 px round each, and anywhere on its slab, found
   where the press meets the slab's top. A plus is tried first, so a press on a
   plus never opens a platform. A platform is tried before the track, so a
@@ -226,7 +253,8 @@
   drawn again as the main page does for a yard that grew, and the replay
   starts from the window's start, playing; a name the edit refuses is said in
   the form. Rename and Remove do the same with their edit, at the speed the
-  visitor chose. The track is fitted again, and where all of it would be
+  visitor chose; a way back given or taken off is the same, and the card
+  closes after it. The track is fitted again, and where all of it would be
   smaller than a wagon can be told apart at, the view holds the platform at
   the change at that zoom instead: the new one, the renamed one, or the one
   that closed up into the place of a platform taken off. It has no sound, no

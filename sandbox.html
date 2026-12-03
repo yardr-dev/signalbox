@@ -10,7 +10,7 @@
   <body class="sandbox">
     <div id="yard"></div>
     <div id="note"></div>
-    <!-- A stage to add to the track: opened by a tap or a click on a plus between two platforms. Opened by one on a platform that was added, it is that stage's card instead: its name, Rename and Remove. A sheet along the bottom edge on a narrow window, beside the press on a wide one. -->
+    <!-- A stage to add to the track: opened by a tap or a click on a plus between two platforms. Opened by one on a platform that was added, it is that stage's card instead: its name, Rename and Remove, and the ways back it has, each with Remove, and one to add: a stage to send wagons back to, and the outcome's name. A sheet along the bottom edge on a narrow window, beside the press on a wide one. -->
     <form id="add" role="dialog" aria-labelledby="add-title" hidden>
       <h2 id="add-title">Add a stage</h2>
       <p id="add-where" class="meta"></p>
@@ -26,6 +26,20 @@
       </label>
       <!-- What a name is, until one is refused: then why, in its place. -->
       <p id="add-help" class="meta" aria-live="polite">Lower case letters, figures and hyphens</p>
+      <!-- Only a card has it. The list is of what the stage has, and is left out while it has none; its Remove buttons are made by the page. The choice is of the stages before this one. -->
+      <div id="add-links" class="links" role="group" aria-label="Send back" hidden>
+        <ul id="add-linked" class="linked" hidden></ul>
+        <label class="field">
+          <span>Send back to</span>
+          <span class="choice"><select id="add-to" name="to"></select></span>
+        </label>
+        <label class="field">
+          <span>Outcome</span>
+          <input id="add-outcome" name="outcome" type="text" value="changes" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="add-outcome-help" />
+        </label>
+        <p id="add-outcome-help" class="meta" aria-live="polite">Lower case letters, figures and hyphens</p>
+        <button id="add-link" type="button">Add</button>
+      </div>
       <div class="actions">
         <button id="add-cancel" type="button">Cancel</button>
         <button id="add-remove" type="button" hidden>Remove</button>

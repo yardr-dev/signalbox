@@ -1,11 +1,13 @@
 // What a visitor to the sandbox page does to a yard, as pure functions over
 // its description (src/demo.ts): where a stage can be added, which platforms
 // were added, which gap or platform a place is on, and the description with a
-// stage added, renamed or taken off. Nothing here draws or plays: the page
-// asks where (between, platformAt, added, pressed), changes the description
-// (addStage, renameStage, removeStage) and plays the day again.
+// stage added, renamed or taken off, or with a way back given to one added
+// stage or taken from it. Nothing here draws or plays: the page asks where
+// (between, platformAt, added, pressed) and what a card has to offer
+// (earlier, linksOf), changes the description (addStage, renameStage,
+// removeStage, addLink, removeLink) and plays the day again.
 
-import { leads, step, type Description, type Group, type Spec } from "./demo";
+import { chance, leads, step, type Description, type Group, type Spec } from "./demo";
 import { flowIndex, isSiding, PLATFORM_LENGTH, PLATFORM_WIDTH, travelOrder, type Layout, type Platform, type Point, type Track } from "./layout";
 import type { Flow, Route, Stage } from "./yard";
 
@@ -33,9 +35,10 @@ export class Refusal extends Error {
   }
 }
 
-// A stage's name, as yardr takes one.
+// A stage's name, as yardr takes one, and an outcome's: the same.
 const NAME = /^[a-z][a-z0-9-]*$/;
 const NAME_RULE = "A stage name starts with a letter, then has lower case letters, figures and hyphens";
+const OUTCOME_RULE = "An outcome name starts with a letter, then has lower case letters, figures and hyphens";
 
 // The minutes a bead stands at a stage that was added: long enough to see.
 const MINUTES = 4;
@@ -71,6 +74,58 @@ function redirect(text: string, from: string, to: string): string {
 function renamed(text: string, from: string, to: string): string {
   const [at = "", ...words] = redirect(text, from, to).split(" ");
   return [at === from ? to : at, ...words].join(" ");
+}
+
+// A step of a plan with its minutes halved, odd ones up: a bead that goes the
+// same way a second time is quicker at it. A step that has none is as it was.
+function halved(text: string): string {
+  return text
+    .split(" ")
+    .map((word, i) => (i > 0 && /^\d+$/.test(word) ? String(Math.ceil(Number(word) / 2)) : word))
+    .join(" ");
+}
+
+// A plan in which the bead goes back by a link, once: its first step at `from`
+// names the outcome and `to` as the way on, and the steps from the last one at
+// `to` up to that step again follow it, halved, before the rest of the plan. A
+// plan is as it was where its first step at `from` has a way on named or holds
+// the bead, where it has none, or where no step at `to` comes before it.
+function sendBack(plan: string[], link: Link): string[] {
+  const steps = plan.map((text) => step(text, () => 0));
+  const i = steps.findIndex((s) => s.stage === link.from);
+  const here = steps[i];
+  if (here === undefined || here.to !== undefined || here.hold === true) return plan;
+  const j = i > 0 ? steps.map((s) => s.stage).lastIndexOf(link.to, i - 1) : -1;
+  if (j < 0) return plan;
+  return [...plan.slice(0, i), `${plan[i]!} ${link.outcome}>${link.to}`, ...plan.slice(j, i + 1).map(halved), ...plan.slice(i + 1)];
+}
+
+// A plan in which the bead does not go back by a link any more: each step that
+// names its outcome loses the word, and the copy that follows it is gone. The
+// copy ends with the next step at the stage and has no other: the step that went
+// back was the plan's first there, and the way copied has the stage once, last.
+// A way back from another stage that the copy holds is whole inside it, and goes
+// with it.
+function takeBack(plan: string[], link: Link): string[] {
+  const steps = plan.map((text) => step(text, () => 0));
+  const word = `${link.outcome}>${link.to}`;
+  const out: string[] = [];
+  for (let i = 0; i < plan.length; i++) {
+    const at = steps[i]!;
+    if (at.stage !== link.from || at.outcome !== link.outcome || at.to !== link.to) {
+      out.push(plan[i]!);
+      continue;
+    }
+    out.push(
+      plan[i]!
+        .split(" ")
+        .filter((w) => w !== word)
+        .join(" "),
+    );
+    const end = steps.findIndex((s, k) => k > i && s.stage === link.from);
+    i = end < 0 ? plan.length : end;
+  }
+  return out;
 }
 
 // The flows of a depot, and the one of them a visitor means: its track.
@@ -179,10 +234,19 @@ export interface Removal {
 // it leads to what it led to instead, and none of them leads to itself or twice
 // to one stage. Its steps are gone from every plan, and a step that names it as
 // the way on names what it led to first. Its group goes, and the routes to the
-// group. Where the track begins and where it ends stay: those are refused. The
-// description given is not changed.
-export function removeStage(description: Description, remove: Removal): Description {
+// group. Its links go first, its own and those that point at it, as removeLink
+// takes them off: a way back to a stage that is gone would lead nowhere, and
+// the stage's next is what the stages that led to it lead to instead. Where the
+// track begins and where it ends stay: those are refused. The description given
+// is not changed.
+export function removeStage(given: Description, remove: Removal): Description {
   const { depot, stage } = remove;
+  const asked = trackOf(given, depot, remove.flow).track;
+  // Refused here, before a link is taken off.
+  stageToChange(asked, depot, stage);
+  const description = linksIn(depot, asked)
+    .filter((link) => link.from === stage || link.to === stage)
+    .reduce((d, link) => removeLink(d, link), given);
   const { flows, track } = trackOf(description, depot, remove.flow);
   const { at: gone, way } = stageToChange(track, depot, stage);
 
@@ -215,14 +279,15 @@ export interface Renaming extends Removal {
 }
 
 // The description with a stage of a track called something else: the stage,
-// each next that names it, and each step of a plan that stands at it or names
-// it as the way on. It acts on a stage a visitor added, as addStage put it on,
-// and refuses any other. The name is one addStage takes. The stage's group
-// follows: it is `<depot>-<name>` in the list, in the stage and in each route
-// to it, so the sign of its building says the new name and the old one is free
-// for a stage added next. The route to the stage is for the new name, or the
-// platform would lose its building and its crew. Where the track begins and
-// where it ends stay: those are refused. The description given is not changed.
+// each next that names it, each outcome that goes to it, and each step of a plan
+// that stands at it or names it as the way on. It acts on a stage a visitor
+// added, as addStage put it on, and refuses any other. The name is one addStage
+// takes. The stage's group follows: it is `<depot>-<name>` in the list, in the
+// stage and in each route to it, so the sign of its building says the new name
+// and the old one is free for a stage added next. The route to the stage is for
+// the new name, or the platform would lose its building and its crew. Where the
+// track begins and where it ends stay: those are refused. The description given
+// is not changed.
 export function renameStage(description: Description, rename: Renaming): Description {
   const { depot, stage, name } = rename;
   if (!NAME.test(name)) throw new Refusal(NAME_RULE);
@@ -240,6 +305,8 @@ export function renameStage(description: Description, rename: Renaming): Descrip
     stage: call(s.stage),
     ...(s === at ? { group } : {}),
     ...(s.next !== undefined ? { next: s.next.map(call) } : {}),
+    // A stage's own links go with it, and a way back to it goes to its new name.
+    ...(s.outcomes !== undefined ? { outcomes: Object.fromEntries(Object.entries(s.outcomes).map(([outcome, to]) => [outcome, call(to)])) } : {}),
   }));
   const beads = description.beads.map((bead): Spec => (travels(bead, depot, flows, track) ? { ...bead, plan: bead.plan.map((text) => renamed(text, stage, name)) } : bead));
 
@@ -250,6 +317,105 @@ export function renameStage(description: Description, rename: Renaming): Descrip
     // which provider is met first, and a rename does not either.
     groups: description.groups.map((g) => (g.name === at.group ? { ...g, name: group } : g)),
     routes: description.routes.map((r) => (r.group === at.group ? { ...r, ...(r.stage === stage ? { stage: name } : {}), group } : r)),
+    beads,
+  };
+}
+
+// A way back from a stage of a track: an outcome the stage has, named as a
+// session ends with it, which sends a bead to a stage before it.
+export interface Link {
+  depot: string;
+  // The flow's name: the name of the track.
+  flow: string;
+  from: string;
+  to: string;
+  outcome: string;
+}
+
+// Every link of a track: each stage's outcomes, the stages in their order.
+function linksIn(depot: string, track: Flow): Link[] {
+  return track.stages.flatMap((s) => Object.entries(s.outcomes ?? {}).map(([outcome, to]): Link => ({ depot, flow: track.name, from: s.stage, to, outcome })));
+}
+
+// The links a stage has, in the order they were given: what its card lists.
+export function linksOf(description: Description, at: Removal): Link[] {
+  return linksIn(at.depot, trackOf(description, at.depot, at.flow).track).filter((link) => link.from === at.stage);
+}
+
+// The stages a stage can send a bead back to: those before it on the track's
+// main line, in the order a bead travels them, so that the first is where the
+// track begins. None for a stage that stands on no main line.
+export function earlier(description: Description, at: Removal): string[] {
+  const stages = line(trackOf(description, at.depot, at.flow).track);
+  return stages.slice(0, Math.max(0, stages.indexOf(at.stage)));
+}
+
+// The description with a way back given to a stage of a track: `to` is added to
+// the stage's next, and `outcome: to` to its outcomes. Of the beads whose plan
+// passes the stage, those with `chance(id + from)` under a third go back once:
+// their step at the stage names the outcome and `to` as the way on, and the
+// steps from `to` up to the stage again follow it, halved (sendBack). The same
+// beads go whenever the yard is played, and a wagon that goes back runs on the
+// return line: nothing else is drawn for a link. It acts on a stage a visitor
+// added and refuses any other, as removeStage does, so the track's two ends are
+// refused. `to` stands before the stage on the track's main line, the outcome's
+// name is as a stage's, and a stage has an outcome of a name once. A bead goes
+// back at most once at a stage, so a second outcome of a stage takes the beads
+// that `chance(id + from + outcome)` picks and the first did not take: with
+// both ways in one bead's plan, the second's copy would stand inside the
+// first's, and taking the first off would leave the second's steps in a plan
+// that does not lead to them. The description given is not changed.
+export function addLink(description: Description, add: Link): Description {
+  const { depot, from, to, outcome } = add;
+  if (!NAME.test(outcome)) throw new Refusal(OUTCOME_RULE);
+  const { flows, track } = trackOf(description, depot, add.flow);
+  const { at } = stageToChange(track, depot, from);
+  if (!earlier(description, { depot, flow: add.flow, stage: from }).includes(to)) throw new Refusal(`${to} is not before ${from} on this track`);
+  if (Object.hasOwn(at.outcomes ?? {}, outcome)) throw new Refusal(`${from} has an outcome named ${outcome} already`);
+
+  // The first outcome of a stage is chosen by the stage's name alone.
+  const salt = Object.keys(at.outcomes ?? {}).length === 0 ? "" : outcome;
+  const stages = track.stages.map((s): Stage => (s === at ? { ...s, next: s.next?.includes(to) ? s.next : [...(s.next ?? []), to], outcomes: { ...s.outcomes, [outcome]: to } } : s));
+  const beads = description.beads.map((bead): Spec => (travels(bead, depot, flows, track) && chance(bead.id + from + salt) < 1 / 3 ? { ...bead, plan: sendBack(bead.plan, add) } : bead));
+
+  return {
+    ...description,
+    flows: { ...description.flows, [depot]: flows.map((f) => (f === track ? { ...f, stages } : f)) },
+    beads,
+  };
+}
+
+// The description with a way back taken from a stage, as addLink gave it: the
+// outcome is gone from the stage, and `to` from its next unless another outcome
+// of the stage goes there. Each step that names the outcome loses it, and so
+// does the copy that follows it (takeBack), so that a bead stands in its plan
+// where it stood before the way was given: this is addLink undone, and any
+// other way back stays. The stage and the outcome's name say which; `to`, where
+// the caller has it, has to be where the outcome goes. A stage that has no such
+// outcome is refused. The description given is not changed.
+export function removeLink(description: Description, remove: Omit<Link, "to"> & { to?: string }): Description {
+  const { depot, from, outcome } = remove;
+  const { flows, track } = trackOf(description, depot, remove.flow);
+  const at = track.stages.find((s) => s.stage === from);
+  if (at === undefined) throw new Refusal(`${track.name} has no stage named ${from}`);
+  const to = at.outcomes !== undefined && Object.hasOwn(at.outcomes, outcome) ? at.outcomes[outcome] : undefined;
+  if (to === undefined || (remove.to !== undefined && remove.to !== to)) throw new Refusal(`${from} has no outcome named ${outcome}${remove.to !== undefined ? ` that goes to ${remove.to}` : ""}`);
+
+  const left = Object.entries(at.outcomes ?? {}).filter(([name]) => name !== outcome);
+  const stages = track.stages.map((s): Stage => {
+    if (s !== at) return s;
+    const kept: Stage = { ...s };
+    if (s.next !== undefined) kept.next = s.next.filter((n) => n !== to || left.some(([, goes]) => goes === to));
+    if (left.length > 0) kept.outcomes = Object.fromEntries(left);
+    else delete kept.outcomes;
+    return kept;
+  });
+  const link: Link = { depot, flow: track.name, from, to, outcome };
+  const beads = description.beads.map((bead): Spec => (travels(bead, depot, flows, track) ? { ...bead, plan: takeBack(bead.plan, link) } : bead));
+
+  return {
+    ...description,
+    flows: { ...description.flows, [depot]: flows.map((f) => (f === track ? { ...f, stages } : f)) },
     beads,
   };
 }

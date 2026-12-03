@@ -36,10 +36,13 @@ platforms, with wagons running through it. A plus stands on every gap of the
 track, and a tap or a click on one opens a form. Say whether an agent, a person
 or a script runs the new stage, and name it. The day plays again from the start
 and the wagons stop at the new platform. A tap or a click on a platform you
-added opens a card to rename the stage or take it off, and the day plays again
-on the changed track. The two ends of the track stay as they are. It works with
-a finger as well as a mouse. Nothing is saved; a reload gives the bare track
-back.
+added opens a card to rename the stage or take it off, or to send wagons back
+from it: choose an earlier stage and name the outcome, and about a third of the
+wagons that reach the stage take it, run back on the return line and go through
+the stages again. The card lists the ways back a stage has, each with Remove.
+The day plays again on the changed track. The two ends of the track stay as
+they are. It works with a finger as well as a mouse. Nothing is saved; a reload
+gives the bare track back.
 
 ## Following a yard as it runs
 

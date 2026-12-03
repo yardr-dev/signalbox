@@ -395,13 +395,14 @@ const MINUTE = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 // A number from 0 up to 1 for a name: the same for the same name, so a new
-// bead in the description moves no other bead's times. FNV-1a, to 32 bits.
+// bead in the description moves no other bead's times. FNV-1a, to 32 bits. The
+// sandbox's edits choose by it too (src/edit.ts): which beads go back.
 function fnv(name: string): number {
   let h = 2166136261;
   for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
   return h >>> 0;
 }
-const chance = (name: string) => fnv(name) / 2 ** 32;
+export const chance = (name: string) => fnv(name) / 2 ** 32;
 
 // A session's name on a page that has no crypto of node's to make one with
 // (scripts/yard.mjs has): the same for the same session, as a snapshot's is.

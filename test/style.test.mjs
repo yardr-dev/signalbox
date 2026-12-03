@@ -1,10 +1,12 @@
-// The player bar's rules in src/style.css. vitest runs in node, so there is no
-// layout to measure here, and what the bar does at a width was measured in
-// headless Chrome. What these pin is the numbers its rules are made of, and how
-// they stand to each other: the 48px of a touch screen, the 56px that keeps Play
-// as wide as Pause, the width up to which the sandbox's label is the short one,
-// the one up to which it moves to the second row, and that the bar scrolls.
-// A change that moves one of them has to move the others, and says so here.
+// The player bar's rules in src/style.css, and the sandbox card's. vitest runs in
+// node, so there is no layout to measure here, and what the bar does at a width
+// was measured in headless Chrome. What these pin is the numbers its rules are
+// made of, and how they stand to each other: the 48px of a touch screen, the 56px
+// that keeps Play as wide as Pause, the width up to which the sandbox's label is
+// the short one, the one up to which it moves to the second row, and that the bar
+// scrolls; and for the card, the size of its controls and the order of the rules
+// that show and hide its parts. A change that moves one of them has to move the
+// others, and says so here.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
@@ -132,5 +134,32 @@ describe("the player bar's style rules", () => {
     const wraps = all.find((r) => r.selectors.includes("body.sandbox #bar") && r.decls["flex-wrap"] === "wrap");
     expect(wraps?.decls["overflow-x"]).toBe("visible");
     expect(outranks("body.sandbox #bar", "#bar")).toBe(true);
+  });
+});
+
+describe("the sandbox card's style rules", () => {
+  test("on a phone or a touch screen the card's buttons, its choice and its fields are 48px tall, and the text of a field is 16px", () => {
+    for (const selector of ["#add .kinds label span", "#add button", "#add select", '#add input[type="text"]']) {
+      expect(declared(selector, TOUCH), selector).toMatchObject({ height: "48px" });
+    }
+    // Under 16px iOS Safari zooms the page when a field takes focus, and a field
+    // takes the 14px of the label it stands in unless it says otherwise.
+    for (const selector of ["#add select", '#add input[type="text"]']) {
+      expect(declared(selector, TOUCH), selector).toMatchObject({ "font-size": "16px" });
+    }
+  });
+
+  test("the ways back on a stage's card, and their list, are left out by the attribute: the rule that hides them comes after the ones that set their display, at the same weight", () => {
+    // Both are flex boxes, and `[hidden]` is no more than the browser's own
+    // `display: none`, which a display of the author's beats. The card's own
+    // rule for it beats theirs only by standing after them.
+    const hides = all.find((r) => r.selectors.includes("#add [hidden]"));
+    expect(hides?.decls.display).toBe("none");
+    for (const selector of ["#add .links", "#add .linked"]) {
+      const shows = all.filter((r) => r.selectors.includes(selector) && "display" in r.decls);
+      expect(shows.length, selector).toBeGreaterThan(0);
+      for (const rule of shows) expect(all.indexOf(rule) < all.indexOf(hides), selector).toBe(true);
+      expect(outranks(selector, "#add [hidden]"), selector).toBe(false);
+    }
   });
 });

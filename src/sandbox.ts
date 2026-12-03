@@ -5,9 +5,11 @@
 // description (src/edit.ts), the day is played again from it (src/demo.ts) and
 // the replay starts over, playing. A tap or a click on a platform that was
 // added opens the same form as a card, with the stage's name, to rename it or
-// take it off: the same edit and the same replay. The yard is made up and
-// nothing is saved: the description is held in the page, and a reload gives
-// the bare track again.
+// take it off: the same edit and the same replay. The card also sends wagons
+// back: it gives the stage an outcome that goes to an earlier stage, which a
+// third of the wagons that reach the stage take, and takes off those the stage
+// has. The yard is made up and nothing is saved: the description is held in the
+// page, and a reload gives the bare track again.
 //
 // The camera, the pan and zoom and the sun are view.ts's, which main.ts looks
 // through as well; the page takes nothing else of main.ts: no card, no board,
@@ -17,7 +19,7 @@ import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { begin, failed, handheld, lighter } from "./canvas";
 import { pageAlias, play, START, type Description } from "./demo";
-import { added, addStage, between, gaps, platformAt, pressed, Refusal, removeStage, renameStage, type Gap, type Kind, type Mark } from "./edit";
+import { added, addLink, addStage, between, earlier, gaps, linksOf, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, type Gap, type Kind, type Link, type Mark } from "./edit";
 import { loadKit } from "./kit";
 import { layout, nameAt, SHED_Z, type Platform, type Point } from "./layout";
 import { palette } from "./palette";
@@ -46,6 +48,14 @@ const help = document.getElementById("add-help")!;
 const cancel = document.getElementById("add-cancel")!;
 const remove = document.getElementById("add-remove")!;
 const go = document.getElementById("add-go")!;
+// The ways back on a stage's card: what it has, a stage to send wagons back to,
+// the outcome's name, and Add.
+const links = document.getElementById("add-links")!;
+const linked = document.getElementById("add-linked")!;
+const to = document.getElementById("add-to") as HTMLSelectElement;
+const outcome = document.getElementById("add-outcome") as HTMLInputElement;
+const outcomeHelp = document.getElementById("add-outcome-help")!;
+const give = document.getElementById("add-link")!;
 
 // Day or night as the reader's system says: the page has no switch.
 const system = window.matchMedia("(prefers-color-scheme: dark)");
@@ -257,13 +267,17 @@ async function start() {
   // or take off.
   let chosen: Target | undefined;
   // Why a name is refused, in the place of what a name is; nothing to say puts
-  // that back.
-  const what = help.textContent;
-  const refused = (reason?: string) => {
-    help.textContent = reason ?? what;
-    help.classList.toggle("error", reason !== undefined);
-    named.setAttribute("aria-invalid", String(reason !== undefined));
+  // that back. The stage's name and the outcome's each have one.
+  const refusing = (words: HTMLElement, field: HTMLInputElement) => {
+    const what = words.textContent;
+    return (reason?: string) => {
+      words.textContent = reason ?? what;
+      words.classList.toggle("error", reason !== undefined);
+      field.setAttribute("aria-invalid", String(reason !== undefined));
+    };
   };
+  const refused = refusing(help, named);
+  const refusedOutcome = refusing(outcomeHelp, outcome);
   // Where the form is. On a narrow window it is a sheet along the bottom edge,
   // above the bar, and above whatever the on-screen keyboard covers: the part
   // of the window's bottom the visual viewport ends short of, which the style
@@ -294,6 +308,34 @@ async function start() {
   // after it, and a phone raises its keyboard only for a field that a click
   // focused.
   let focusing = false;
+  // The ways back a card offers: the stages before this one, to choose from, and
+  // the ones it has, each with Remove. The outcome is `changes` to begin with, as
+  // a review's is.
+  const offer = ({ depot, flow, stage, key }: Platform) => {
+    const at = { depot, flow, stage };
+    to.replaceChildren(...earlier(description, at).map((name) => new Option(name, name)));
+    outcome.value = "changes";
+    refusedOutcome();
+    const own = linksOf(description, at);
+    linked.hidden = own.length === 0;
+    linked.replaceChildren(
+      ...own.map((link) => {
+        const item = document.createElement("li");
+        const said = document.createElement("span");
+        said.className = "what";
+        const name = document.createElement("b");
+        name.textContent = link.outcome;
+        said.append(name, `, back to ${link.to}`);
+        const take = document.createElement("button");
+        take.type = "button";
+        take.textContent = "Remove";
+        take.setAttribute("aria-label", `Remove ${link.outcome}, back to ${link.to}`);
+        take.addEventListener("click", () => attempt(() => [removeLink(description, link), key], refusedOutcome, null));
+        item.append(said, take);
+        return item;
+      }),
+    );
+  };
   const open = (target: Target, at: Spot) => {
     // Only a stage to add takes the name at once. A card is as often for
     // Remove, and a phone would raise its keyboard for nothing.
@@ -303,18 +345,20 @@ async function start() {
     chosen = target;
     light(target);
     // The card is the form with the stage's name in it, no kind to choose and
-    // no place to say, Remove beside it, and Rename for Add.
+    // no place to say, Remove beside it, and Rename for Add; and the stage's
+    // ways back, between the name and the buttons.
     const card = "platform" in target;
     if ("gap" in target) {
       title.textContent = "Add a stage";
       where.textContent = `Between ${target.gap.after} and ${target.gap.before}`;
       named.value = "";
     } else {
-      title.textContent = "Rename or remove a stage";
+      title.textContent = "Change a stage";
       named.value = target.platform.stage;
+      offer(target.platform);
     }
     where.hidden = kinds.hidden = card;
-    remove.hidden = !card;
+    links.hidden = remove.hidden = !card;
     go.textContent = card ? "Rename" : "Add";
     refused();
     form.hidden = false;
@@ -364,6 +408,7 @@ async function start() {
   });
   cancel.addEventListener("click", shut);
   named.addEventListener("input", () => refused());
+  outcome.addEventListener("input", () => refusedOutcome());
 
   // The bar: what the replay shows of the day. The towers are of now, and the
   // picture is of another time: it says so, as the main page's replay does.
@@ -437,14 +482,16 @@ async function start() {
   };
   // An edit the visitor asked for, made and shown; or why the yard does not take
   // it, said in the form, which stays open. The edit says where the change is
-  // by the key of a platform of the new track.
-  const attempt = (edit: () => [Description, string]) => {
+  // by the key of a platform of the new track. A refusal is said where the edit
+  // was asked for, with that field's words, and takes its focus: the stage's
+  // name unless the edit is a way back's, whose Remove has no field to take it.
+  const attempt = (edit: () => [Description, string], say = refused, field: HTMLInputElement | null = named) => {
     try {
       change(...edit());
     } catch (err) {
       if (!(err instanceof Refusal)) throw err;
-      refused(err.message);
-      named.focus({ preventScroll: true });
+      say(err.message);
+      field?.focus({ preventScroll: true });
       return;
     }
     shut();
@@ -471,6 +518,21 @@ async function start() {
     // The platform that closes up in its place is the one after it on the track.
     const next = gaps(stands).find((g) => g.depot === depot && g.flow === flow && g.after === stage)?.before;
     attempt(() => [removeStage(description, { depot, flow, stage }), `${depot}/${flow}/${next}`]);
+  });
+  // Add, on a card's ways back: the stage is the one on the card, and where the
+  // wagons go is the stage chosen. Enter in the outcome's name is this Add, not
+  // the form's Rename.
+  const send = () => {
+    if (chosen === undefined || "gap" in chosen) return;
+    const { depot, flow, stage, key } = chosen.platform;
+    const link: Link = { depot, flow, from: stage, to: to.value, outcome: outcome.value.trim() };
+    attempt(() => [addLink(description, link), key], refusedOutcome, outcome);
+  };
+  give.addEventListener("click", send);
+  outcome.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    send();
   });
 
   // The frames: the replay's clock, what is on its way, and the picture when

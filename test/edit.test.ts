@@ -1,9 +1,10 @@
 // What a visitor to the sandbox does to the demo's yard: where a stage can be
-// added (src/edit.ts), the description with one added, renamed or taken off,
-// and the day that is played from it again (src/demo.ts).
+// added (src/edit.ts), the description with one added, renamed or taken off or
+// with a way back from one to an earlier stage, and the day that is played from
+// it again (src/demo.ts).
 import { describe, expect, test } from "vitest";
-import { DESCRIPTION, pageAlias, play, START, type Description, type Played } from "../src/demo";
-import { added, addStage, between, gaps, HIT, KINDS, platformAt, pressed, REACH, Refusal, removeStage, renameStage, type Addition, type Gap, type Mark, type Removal, type Renaming } from "../src/edit";
+import { chance, DESCRIPTION, pageAlias, play, START, type Description, type Played } from "../src/demo";
+import { added, addLink, addStage, between, earlier, gaps, HIT, KINDS, linksOf, platformAt, pressed, REACH, Refusal, removeLink, removeStage, renameStage, type Addition, type Gap, type Link, type Mark, type Removal, type Renaming } from "../src/edit";
 import { layout, PLATFORM_LENGTH, PLATFORM_WIDTH, type Platform } from "../src/layout";
 import { state } from "../src/replay";
 import type { Stage } from "../src/yard";
@@ -331,12 +332,22 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
     expect(JSON.stringify(three)).toBe(kept);
   });
 
-  test.each(orders(["scan", "lint", "review"]))("the three taken off in turn, %s then %s then %s, give the bare yard's plans back", (...order) => {
-    let next = three;
-    for (const stage of order) next = removeStage(next, { ...sandbox, stage });
-    expect(plans(next)).toEqual(plans(START));
-    expect(next).toEqual(START);
-    expect(JSON.stringify(next)).toBe(JSON.stringify(START));
+  // The three with ways back between them: review back to new and to lint, and lint back to scan.
+  const tangled = [
+    { from: "review", to: "new", outcome: "changes" },
+    { from: "lint", to: "scan", outcome: "redo" },
+    { from: "review", to: "lint", outcome: "rework" },
+  ].reduce((d, link) => addLink(d, { ...sandbox, ...link }), three);
+
+  test.each(orders(["scan", "lint", "review"]))("the three taken off in turn, %s then %s then %s, give the bare yard's plans back, with ways back between them or none", (...order) => {
+    expect(JSON.stringify(tangled)).not.toBe(kept);
+    for (const start of [three, tangled]) {
+      let next = start;
+      for (const stage of order) next = removeStage(next, { ...sandbox, stage });
+      expect(plans(next)).toEqual(plans(START));
+      expect(next).toEqual(START);
+      expect(JSON.stringify(next)).toBe(JSON.stringify(START));
+    }
   });
 
   test("the day after a stage is taken off: wagons go on from the one before it, and its building and tower leave", () => {
@@ -537,6 +548,252 @@ describe("a stage of the bare yard's track, renamed or taken off", () => {
     expect(() => renameStage(yard, { ...sandbox, stage: "review", name: "check", ...change })).toThrow(reason);
     expect(JSON.stringify(yard)).toBe(was);
     expect(JSON.stringify(DESCRIPTION)).toBe(untouched);
+  });
+});
+
+describe("a way back from a stage of the bare yard's track", () => {
+  const { two, three } = grown();
+  const kept = JSON.stringify(two);
+  // Review sends wagons back to new, as a review's changes does.
+  const back: Link = { ...sandbox, from: "review", to: "new", outcome: "changes" };
+  const rework: Link = { ...back, to: "lint", outcome: "rework" };
+  const stage = (d: Description, name: string) => stagesOf(d, "sandbox", "default").find((s) => s.stage === name);
+  // The stages a bead moves to on the day, in order.
+  const route = (p: Played, bead: string) => p.log.events.filter((e) => e.kind === "advanced" && e.bead === bead).map((e) => e.data?.to);
+  // The beads the hash sends back at review: a quarter of the sixteen, the same whenever the yard is played.
+  const goes = ["sandbox-c2nx", "sandbox-d9pe", "sandbox-p4yb", "sandbox-s6hn"];
+  // And the beads the hash picks for a second outcome of the stage, from those the first did not take.
+  const second = START.beads.map((b) => b.id).filter((id) => !goes.includes(id) && chance(`${id}reviewrework`) < 1 / 3);
+
+  test("gives the stage the outcome and the way to it, and a third of the beads go back by it: the step at the stage names it, and the steps from new up to the stage again follow it, halved", () => {
+    // The rule, as the bead states it: the hash of the bead's id and the stage's name, under a third.
+    expect(START.beads.filter((b) => chance(`${b.id}review`) < 1 / 3).map((b) => b.id)).toEqual(goes);
+    const next = addLink(two, back);
+    expect(stage(next, "review")).toEqual({ stage: "review", group: "sandbox-review", next: ["merged", "new"], outcomes: { changes: "new" } });
+    // The other stages, the groups and the routes are as they were.
+    expect(stage(next, "lint")).toEqual(stage(two, "lint"));
+    expect(stage(next, "new")).toEqual(stage(two, "new"));
+    expect(next.groups).toEqual(two.groups);
+    expect(next.routes).toEqual(two.routes);
+    // An odd number of minutes is rounded up: new 7 is new 4 the second time.
+    expect(planOf(next, "sandbox-d9pe")).toEqual(["new 7", "lint 4", "review 4 changes>new", "new 4", "lint 2", "review 2"]);
+    expect(planOf(next, "sandbox-c2nx")).toEqual(["new 8", "lint 4", "review 4 changes>new", "new 4", "lint 2", "review 2"]);
+    // The others are as they were.
+    for (const { id, plan } of next.beads) if (!goes.includes(id)) expect(plan, id).toEqual(planOf(two, id));
+    expect(next.beads.filter((b) => b.plan.length > 3).map((b) => b.id)).toEqual(goes);
+    expect(JSON.stringify(two)).toBe(kept);
+  });
+
+  test("the day after: the beads that go back run to new by the outcome, through lint and review again and on to merged, and the others go straight through", () => {
+    const played = play(addLink(two, back), pageAlias);
+    for (const { id } of START.beads) expect(route(played, id), id).toEqual(goes.includes(id) ? ["lint", "review", "new", "lint", "review", "merged"] : ["lint", "review", "merged"]);
+    const sent = played.log.events.filter((e) => e.kind === "advanced" && e.data?.from === "review" && e.data.to === "new");
+    expect(sent.map((e) => e.bead).sort()).toEqual(goes);
+    expect(sent.every((e) => e.data?.outcome === "changes")).toBe(true);
+    // Every bead is through before the day ends.
+    expect(played.log.events.filter((e) => e.kind === "closed")).toHaveLength(START.beads.length);
+    // The wagon stands at new again, at the platform it was sent back to. Nothing is drawn for the link: the track has the platforms it had.
+    const n = played.log.events.findIndex((e) => e.kind === "advanced" && e.data?.outcome === "changes");
+    const at = state(played.yard, played.log, n + 1);
+    expect(at.beads.find((b) => b.id === played.log.events[n]!.bead)?.stage).toBe("new");
+    const l = layout({ ...played.yard, beads: at.beads, edges: at.edges }, played.layout);
+    expect(l.platforms.map((p) => p.stage)).toEqual(["new", "lint", "review", "merged"]);
+    expect(l.vehicles.some((v) => v.platform === "sandbox/default/new")).toBe(true);
+    // The yard that is played has the fields of a stage that src/project.ts names: the outcomes stay in the description.
+    expect(played.yard.flows[0]!.flows[0]!.stages.some((s) => s.outcomes !== undefined)).toBe(false);
+  });
+
+  test("taken off, the way back is gone and the description is what it was, to the byte: the outcome, the next and the steps of every plan", () => {
+    for (const before of [two, three]) {
+      const linked = addLink(before, back);
+      expect(linked).not.toEqual(before);
+      const gone = removeLink(linked, back);
+      expect(gone).toEqual(before);
+      expect(JSON.stringify(gone)).toBe(JSON.stringify(before));
+    }
+    // The stage and the outcome's name say which: the stage it goes to is not needed.
+    expect(removeLink(addLink(two, back), { depot: "sandbox", flow: "default", from: "review", outcome: "changes" })).toEqual(two);
+  });
+
+  test("a stage added in the way back is in both passes, and a stage added past it in the one that goes on; the way back taken off takes the copy too", () => {
+    const linked = addLink(two, back);
+    const scan: Addition = { ...sandbox, after: "new", before: "lint", kind: "script", name: "scan" };
+    const more = addStage(linked, scan);
+    expect(planOf(more, "sandbox-d9pe")).toEqual(["new 7", "scan 4", "lint 4", "review 4 changes>new", "new 4", "scan 4", "lint 2", "review 2"]);
+    expect(removeLink(more, back)).toEqual(addStage(two, scan));
+    const deploy: Addition = { ...sandbox, after: "review", before: "merged", kind: "person", name: "deploy" };
+    const last = addStage(linked, deploy);
+    // The step that goes back goes on to new, not to merged: only the pass that goes on has the stage.
+    expect(stage(last, "review")?.next).toEqual(["deploy", "new"]);
+    expect(planOf(last, "sandbox-d9pe")).toEqual(["new 7", "lint 4", "review 4 changes>new", "new 4", "lint 2", "review 2", "deploy 4"]);
+    expect(removeLink(last, back)).toEqual(addStage(two, deploy));
+    for (const yard of [more, last]) expect(() => play(yard, pageAlias)).not.toThrow();
+  });
+
+  test("a stage with two ways back: no bead takes both, the second takes beads the first did not, and either taken off leaves the other", () => {
+    const both = addLink(addLink(two, back), rework);
+    expect(stage(both, "review")).toEqual({ stage: "review", group: "sandbox-review", next: ["merged", "new", "lint"], outcomes: { changes: "new", rework: "lint" } });
+    expect(linksOf(both, { ...sandbox, stage: "review" })).toEqual([back, rework]);
+    // The first takes the beads it takes alone. The second takes some of the others, by the hash of the outcome's name too.
+    expect(second.length).toBeGreaterThan(0);
+    for (const { id, plan } of both.beads) expect(plan.filter((text) => text.includes(">")), id).toHaveLength(goes.includes(id) || second.includes(id) ? 1 : 0);
+    expect(planOf(both, second[0]!)).toEqual([planOf(two, second[0]!)[0], "lint 4", "review 4 rework>lint", "lint 2", "review 2"]);
+    const played = play(both, pageAlias);
+    for (const id of second) expect(route(played, id), id).toEqual(["lint", "review", "lint", "review", "merged"]);
+    for (const id of goes) expect(route(played, id), id).toEqual(["lint", "review", "new", "lint", "review", "merged"]);
+    // Either taken off leaves the other, as it was given alone; in either order both give the yard back.
+    expect(removeLink(both, rework)).toEqual(addLink(two, back));
+    const only = removeLink(both, back);
+    expect(linksOf(only, { ...sandbox, stage: "review" })).toEqual([rework]);
+    expect(stage(only, "review")?.next).toEqual(["merged", "lint"]);
+    for (const { id, plan } of only.beads) expect(plan, id).toEqual(second.includes(id) ? planOf(both, id) : planOf(two, id));
+    expect(removeLink(only, rework)).toEqual(two);
+    expect(removeLink(removeLink(both, rework), back)).toEqual(two);
+  });
+
+  test("two ways to one stage keep it in the next once, and one taken off leaves it there for the other", () => {
+    const again: Link = { ...back, outcome: "redo" };
+    const both = addLink(addLink(two, back), again);
+    expect(stage(both, "review")?.next).toEqual(["merged", "new"]);
+    expect(stage(removeLink(both, back), "review")).toEqual({ stage: "review", group: "sandbox-review", next: ["merged", "new"], outcomes: { redo: "new" } });
+    expect(removeLink(removeLink(both, back), again)).toEqual(two);
+  });
+
+  test("a stage sends wagons back to the stages before it on the main line, new first, and lists the ways back it has in the order they were given", () => {
+    expect(earlier(three, { ...sandbox, stage: "review" })).toEqual(["new", "scan", "lint"]);
+    expect(earlier(three, { ...sandbox, stage: "scan" })).toEqual(["new"]);
+    expect(earlier(three, { ...sandbox, stage: "new" })).toEqual([]);
+    expect(earlier(three, { ...sandbox, stage: "nowhere" })).toEqual([]);
+    expect(linksOf(three, { ...sandbox, stage: "review" })).toEqual([]);
+    expect(linksOf(addLink(addLink(three, rework), back), { ...sandbox, stage: "review" })).toEqual([rework, back]);
+    expect(linksOf(addLink(three, back), { ...sandbox, stage: "lint" })).toEqual([]);
+  });
+
+  // A way back is from a stage that was added, as a rename and a removal are; one the demo came with is refused.
+  const came = (name: string) => new RegExp(`${name} came with the yard, and only a stage you added can change`);
+  const demo: Link = { depot: "wharf", flow: "default", from: "review", to: "new", outcome: "changes" };
+
+  test.each([
+    ["the stage where the track begins", { from: "new" }, /new begins the track, and its ends stay as they are/],
+    ["the terminal stage", { from: "merged" }, /merged ends the track, and its ends stay as they are/],
+    ["a stage the track has not", { from: "nowhere" }, /default has no stage named nowhere/],
+    ["a track the depot has not", { flow: "nowhere" }, /sandbox has no track named nowhere/],
+    ["a depot the yard has not", { depot: "nowhere" }, /nowhere has no track named default/],
+    ["the stage itself", { to: "review" }, /review is not before review on this track/],
+    ["a stage after it", { from: "lint", to: "review" }, /review is not before lint on this track/],
+    ["the end of the track", { to: "merged" }, /merged is not before review on this track/],
+    ["a stage the track has not", { to: "nowhere" }, /nowhere is not before review on this track/],
+    ["a capital", { outcome: "Changes" }, /An outcome name starts with a letter/],
+    ["a figure first", { outcome: "1st" }, /An outcome name starts with a letter/],
+    ["no name", { outcome: "" }, /An outcome name starts with a letter/],
+    ["a space", { outcome: "send back" }, /An outcome name starts with a letter/],
+    ["a mark", { outcome: "changes!" }, /An outcome name starts with a letter/],
+    ["an outcome the stage has, to the same stage", {}, /review has an outcome named changes already/, addLink(three, back)],
+    ["an outcome the stage has, to another", { to: "lint" }, /review has an outcome named changes already/, addLink(three, back)],
+    // Its group, wharf-reviewers, is every depot's review group.
+    ["a stage the demo came with", {}, came("review"), DESCRIPTION, demo],
+  ] as [string, Partial<Link>, RegExp, Description?, Link?][])("refuses a way back from %s, with its reason", (_what, change, reason, yard = three, link = back) => {
+    const was = JSON.stringify(yard);
+    expect(() => addLink(yard, { ...link, ...change })).toThrow(Refusal);
+    expect(() => addLink(yard, { ...link, ...change })).toThrow(reason);
+    expect(JSON.stringify(yard)).toBe(was);
+    expect(JSON.stringify(DESCRIPTION)).toBe(untouched);
+  });
+
+  test.each([
+    ["an outcome the stage has not", { outcome: "rework" }, /review has no outcome named rework/],
+    ["a stage the outcome does not go to", { to: "lint" }, /review has no outcome named changes that goes to lint/],
+    ["a stage the track has not", { from: "nowhere" }, /default has no stage named nowhere/],
+    ["a track the depot has not", { flow: "nowhere" }, /sandbox has no track named nowhere/],
+  ] as [string, Partial<Link>, RegExp][])("refuses to take off %s, with its reason", (_what, change, reason) => {
+    const yard = addLink(three, back);
+    const was = JSON.stringify(yard);
+    expect(() => removeLink(yard, { ...back, ...change })).toThrow(Refusal);
+    expect(() => removeLink(yard, { ...back, ...change })).toThrow(reason);
+    expect(JSON.stringify(yard)).toBe(was);
+  });
+
+  test("a stage renamed takes its ways back with it, and a way back to it goes to its new name: in the stage, its next and every plan", () => {
+    const linked = addLink(addLink(three, back), rework);
+    const check = renameStage(linked, { ...sandbox, stage: "review", name: "check" });
+    expect(stage(check, "check")).toEqual({ stage: "check", group: "sandbox-check", next: ["merged", "new", "lint"], outcomes: { changes: "new", rework: "lint" } });
+    expect(linksOf(check, { ...sandbox, stage: "check" })).toEqual([{ ...back, from: "check" }, { ...rework, from: "check" }]);
+    expect(planOf(check, "sandbox-d9pe")).toEqual(["new 7", "scan 4", "lint 4", "check 4 changes>new", "new 4", "scan 2", "lint 2", "check 2"]);
+    // A way back to lint: lint renamed, it goes to check.
+    const lint = renameStage(linked, { ...sandbox, stage: "lint", name: "check" });
+    expect(stage(lint, "review")).toEqual({ stage: "review", group: "sandbox-review", next: ["merged", "new", "check"], outcomes: { changes: "new", rework: "check" } });
+    expect(planOf(lint, second[0]!).filter((text) => text.includes(">"))).toEqual(["review 4 rework>check"]);
+    // The day after: the same beads go back the same way, by the names they have now.
+    const names = (stages: unknown[]) => stages.map((to) => (to === "lint" ? "check" : to));
+    const was = play(linked, pageAlias);
+    const now = play(lint, pageAlias);
+    for (const { id } of START.beads) expect(route(now, id), id).toEqual(names(route(was, id)));
+    expect(now.log.events.filter((e) => e.data?.outcome === "rework")).toHaveLength(second.length);
+    expect(JSON.stringify(linked)).not.toBe(kept);
+  });
+
+  test("a stage taken off takes its ways back with it, its own and those that go to it, and leaves no step of them in a plan", () => {
+    const linked = addLink(addLink(three, back), rework);
+    // Review's own go with it.
+    expect(removeStage(linked, { ...sandbox, stage: "review" })).toEqual(removeStage(three, { ...sandbox, stage: "review" }));
+    // The way back to lint goes when lint does, and the way back to new stays.
+    expect(removeStage(linked, { ...sandbox, stage: "lint" })).toEqual(removeStage(addLink(three, back), { ...sandbox, stage: "lint" }));
+    // A stage between the two ends of a way back: gone from the way and from its copy, and the way back stays.
+    const bare = removeStage(addLink(three, back), { ...sandbox, stage: "lint" });
+    expect(bare).toEqual(addLink(removeStage(three, { ...sandbox, stage: "lint" }), back));
+    expect(stage(bare, "review")).toEqual({ stage: "review", group: "sandbox-review", next: ["merged", "new"], outcomes: { changes: "new" } });
+    expect(stage(bare, "scan")?.next).toEqual(["review"]);
+    expect(planOf(bare, "sandbox-d9pe")).toEqual(["new 7", "scan 4", "review 4 changes>new", "new 4", "scan 2", "review 2"]);
+    // The day plays on every one of them, and each bead is through.
+    for (const yard of [removeStage(linked, { ...sandbox, stage: "review" }), removeStage(linked, { ...sandbox, stage: "lint" }), bare]) {
+      const played = play(yard, pageAlias);
+      expect(played.log.events.filter((e) => e.kind === "closed")).toHaveLength(START.beads.length);
+      for (const { id } of START.beads) expect(route(played, id).at(-1), id).toBe("merged");
+    }
+    expect(JSON.stringify(linked)).not.toBe(kept);
+  });
+
+  test("any run of edits plays after each, and with every way back taken off leaves the plans the stage edits made alone", () => {
+    const free = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"];
+    for (let seed = 1; seed <= 40; seed++) {
+      // A small generator, so that a seed that fails runs again.
+      let n = seed;
+      const roll = (below: number) => Math.floor(((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 2 ** 32) * below);
+      let yard: Description = START;
+      // The same stage edits and no way back.
+      let bare: Description = START;
+      for (let i = 0; i < 12; i++) {
+        const names = stagesOf(yard, "sandbox", "default").map((s) => s.stage);
+        const mine = names.slice(1, -1);
+        // Everything an edit chooses is chosen here, so that the same edit is the same on both yards.
+        const name = free.find((f) => !names.includes(f)) ?? "";
+        const at = names[roll(names.length - 1)]!;
+        const it = mine[roll(mine.length)] ?? "";
+        const runner = KINDS[roll(3)]!;
+        const to = names[roll(Math.max(1, names.indexOf(it)))]!;
+        const outcome = ["changes", "redo"][roll(2)]!;
+        const own = linksOf(yard, { ...sandbox, stage: it });
+        const had = own[roll(own.length)];
+        const kind = mine.length === 0 ? 0 : roll(6);
+        let edit: ((d: Description) => Description) | undefined;
+        if (kind === 0) edit = (d) => addStage(d, { ...sandbox, after: at, before: names[names.indexOf(at) + 1]!, kind: runner, name });
+        else if (kind === 1) edit = (d) => renameStage(d, { ...sandbox, stage: it, name });
+        else if (kind === 2) edit = (d) => removeStage(d, { ...sandbox, stage: it });
+        else if (kind < 5) edit = (d) => addLink(d, { ...sandbox, from: it, to, outcome });
+        else if (had !== undefined) edit = (d) => removeLink(d, had);
+        if (edit === undefined) continue;
+        try {
+          yard = edit(yard);
+          if (kind < 3) bare = edit(bare);
+        } catch (err) {
+          if (!(err instanceof Refusal)) throw err;
+          continue;
+        }
+        expect(() => play(yard, pageAlias), `seed ${seed}, edit ${i}`).not.toThrow();
+      }
+      for (const { stage } of stagesOf(yard, "sandbox", "default")) for (const link of linksOf(yard, { ...sandbox, stage })) yard = removeLink(yard, link);
+      expect(yard, `seed ${seed}`).toEqual(bare);
+    }
   });
 });
 
