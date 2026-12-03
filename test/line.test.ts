@@ -300,7 +300,7 @@ describe.skipIf(yardr === undefined)("yardr line check takes the lines (skipped 
     rmSync(home, { recursive: true, force: true });
   });
 
-  // The line as the visitor has it: packed, and unpacked by the first of the two
+  // The line as the visitor has it: packed, and unpacked by the first of the three
   // lines on the bar, `mkdir sandbox && tar -xf sandbox.tar -C sandbox`.
   const taken = (slug: string, d: Description) => unpacked(`yardr-${slug}`, lineOf(d));
 

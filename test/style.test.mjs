@@ -7,11 +7,13 @@
 // scrolls; and for the card, the size of its controls and the order of the rules
 // that show and hide its parts. A change that moves one of them has to move the
 // others, and says so here. The line to take (sandbox.html) has rules of its own,
-// pinned the same way after the card's.
+// pinned the same way after the card's, and the page's markup for its link and its
+// lines is read, since where the link stands depends on both.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
 const sheet = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+const page = readFileSync(new URL("../sandbox.html", import.meta.url), "utf8");
 
 // The rules of a style sheet, each with the media query it stands in ("" for
 // none). The sheet has nothing in it but rules and @media blocks of rules, and
@@ -199,9 +201,50 @@ describe("the sandbox's line to take", () => {
     expect(own.background).toBe(declared("#add button.primary").background);
   });
 
-  test("the two lines are mono, select whole at a tap, and wrap where they must", () => {
+  test("the three lines are mono, select whole at a tap, and wrap where they must", () => {
     const code = declared("body.sandbox #take-how code");
     expect(code).toMatchObject({ "user-select": "all", "-webkit-user-select": "all", "overflow-wrap": "anywhere", "max-width": "100%" });
     expect(code.font).toContain("monospace");
+  });
+
+  test("the link to get yardr is plain text in the design system's link colour, comes after the button and ahead of the lines, and is 48px tall where the bar's buttons are", () => {
+    // The button has no order, so it is 0 and stands first; the link is 1 and the lines are
+    // 2. On a phone the lines wrap onto a line of their own, and the link, in the button's
+    // line, adds no height there.
+    const get = declared("body.sandbox #take-get");
+    expect(declared("body.sandbox #bar #take-go")).not.toHaveProperty("order");
+    expect(Number(get.order)).toBeGreaterThan(0);
+    expect(Number(get.order)).toBeLessThan(Number(declared("body.sandbox #take-how").order));
+    // The colour is --text-link of the design system (tokens/colors.css: #7AA2F7 on dusk,
+    // #1A56C8 in the light theme), which the sandbox copies as it copies the rest, and the
+    // underline says that it is text to follow.
+    expect(get).toMatchObject({ color: "var(--text-link)", "text-decoration": "underline" });
+    expect(declared("body.sandbox")).toMatchObject({ "--text-link": "#7aa2f7" });
+    expect(declared(':root[data-theme="light"] body.sandbox')).toMatchObject({ "--text-link": "#1a56c8" });
+    // On a phone or a touch screen it is the rule for the bar's buttons that makes it 48px.
+    const touch = all.find((r) => r.media === TOUCH && r.selectors.includes("body.sandbox #take-get"));
+    expect(touch?.selectors).toContain("#bar button");
+    expect(touch?.decls).toMatchObject({ "min-height": "48px", "min-width": "48px" });
+    // Its focus ring is the button's, and its words stay on one line.
+    const ring = all.find((r) => r.selectors.includes("body.sandbox #take-get:focus-visible"));
+    expect(ring?.decls).toMatchObject({ outline: "2px solid var(--focus-ring)", "outline-offset": "1px" });
+    expect(get).toMatchObject({ "white-space": "nowrap" });
+  });
+
+  test("the page has the link in the row, after the button and ahead of the lines, to the install section of yardr.dev in a tab of its own, and the lines are the three commands", () => {
+    const at = (id) => page.indexOf(`id="${id}"`);
+    expect(at("take")).toBeGreaterThan(-1);
+    expect(at("take-go")).toBeGreaterThan(at("take"));
+    expect(at("take-get")).toBeGreaterThan(at("take-go"));
+    expect(at("take-how")).toBeGreaterThan(at("take-get"));
+    // The sandbox keeps nothing, so a visitor who left the page would lose the track.
+    const link = /<a\b[^>]*\bid="take-get"[^>]*>/.exec(page)?.[0] ?? "";
+    const attributes = Object.fromEntries([...link.matchAll(/\b([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    expect(attributes).toMatchObject({ href: "https://yardr.dev/#install", target: "_blank", rel: "noopener" });
+    // The second and third lines work in the directory the first makes, and name the
+    // file that the button saves.
+    const how = /<div\b[^>]*\bid="take-how"[^>]*>([\s\S]*?)<\/div>/.exec(page)?.[1] ?? "";
+    const lines = [...how.matchAll(/<code>([\s\S]*?)<\/code>/g)].map((m) => m[1].replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"));
+    expect(lines).toEqual(["mkdir sandbox && tar -xf sandbox.tar -C sandbox", "yardr line check ./sandbox --depot <depot>", "yardr line apply ./sandbox --depot <depot>"]);
   });
 });

@@ -11,8 +11,9 @@
 // has. The yard is made up and nothing is saved: the description is held in the
 // page, and a reload gives the bare track again. What a visitor can take away is
 // the track: from the first stage added, the bar has a button that saves it as a
-// yardr line (src/line.ts) in a tar file (src/tar.ts), and shows the two lines
-// that unpack it and check it.
+// yardr line (src/line.ts) in a tar file (src/tar.ts), and shows the three lines
+// that unpack it, check it and install it, with a link beside the button to get
+// yardr.
 //
 // The camera, the pan and zoom and the sun are view.ts's, which main.ts looks
 // through as well; the page takes nothing else of main.ts: no card, no board,
@@ -44,8 +45,9 @@ const speeds = document.getElementById("speeds")!;
 const scrub = document.getElementById("scrub") as HTMLInputElement;
 const clock = document.getElementById("clock")!;
 const current = document.getElementById("event")!;
-// The line to take: its row of the bar, the button, and the two lines that unpack
-// the file and check it.
+// The line to take: its row of the bar, the button, and the three lines that
+// unpack the file, check it and install it. The link beside the button, to get
+// yardr, is the markup's alone: it shows with the row.
 const take = document.getElementById("take")!;
 const takeGo = document.getElementById("take-go")!;
 const takeHow = document.getElementById("take-how")!;
@@ -466,11 +468,12 @@ async function start() {
   scrub.addEventListener("input", () => seek(player.from + Number(scrub.value)));
 
   // Take this line: the track as it stands, as a line in a tar file that the
-  // browser saves, and the bar's two lines that unpack it and check it. The bar is
-  // taller by those, so the note and the form stand clear of it anew, as for a
-  // window that was resized. A name too long for a tar header is the one way a
-  // track is no archive: the note says so, where the page says what it is, and
-  // nothing is saved. The next edit or press puts the note's own words back.
+  // browser saves, and the bar's three lines that unpack it, check it and install
+  // it. The bar is taller by those, so the note and the form stand clear of it
+  // anew, as for a window that was resized. A name too long for a tar header is
+  // the one way a track is no archive: the note says so, where the page says what
+  // it is, and nothing is saved. The next edit or press puts the note's own words
+  // back.
   takeGo.addEventListener("click", () => {
     say();
     let bytes: Uint8Array<ArrayBuffer>;

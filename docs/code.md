@@ -288,16 +288,21 @@
   that closed up into the place of a platform taken off. From the first stage
   added to the track, the bar has a row under the player's with a "Take this
   line" button. The button saves `sandbox.tar`, the track as a line
-  (`src/line.ts`, `src/tar.ts`), and then shows the two lines that unpack and
-  check it: `mkdir sandbox && tar -xf sandbox.tar -C sandbox` and
-  `yardr line check ./sandbox --depot <depot>`. A tap selects a line whole, for
-  copying, and on a phone a line wraps. yardr checks a line that has flows
-  against a depot, so the visitor names theirs. The row belongs to the bar, so
-  the note and the form stand above it by the bar's height, as they stand above
-  the player. While the row shows, the bar wraps at any width. The button is
-  the bar's own, 48 px on a phone or a touch screen. The row goes when the
-  track has no stage added again. It has no sound, no
-  bead card and no board, and it is day or night as the system says.
+  (`src/line.ts`, `src/tar.ts`), and then shows the three lines that unpack,
+  check and install it: `mkdir sandbox && tar -xf sandbox.tar -C sandbox`,
+  `yardr line check ./sandbox --depot <depot>` and
+  `yardr line apply ./sandbox --depot <depot>`. A tap selects a line whole, for
+  copying, and on a phone a line wraps. yardr checks and installs a line that
+  has flows against a depot, so the visitor names theirs. Beside the button, a
+  "Get yardr" link opens https://yardr.dev/#install, where yardr is installed,
+  in a tab of its own: the sandbox keeps nothing, so leaving the page would lose
+  the track. It shows with the row, stands in the button's line, so that it adds
+  no height on a phone, and is 48 px tall on a phone or a touch screen, as the
+  button is. The row belongs to the bar, so the note and the form stand above it
+  by the bar's height, as they stand above the player. While the row shows, the
+  bar wraps at any width. The button is the bar's own, 48 px on a phone or a
+  touch screen. The row goes when the track has no stage added again. It has no
+  sound, no bead card and no board, and it is day or night as the system says.
   `src/card.ts` builds the card's text, pure: from the yard's answer, or
   from the snapshot's bead alone. `src/board.ts` builds the board's rows,
   pure: what is in progress, ordered by expected arrival where the yard

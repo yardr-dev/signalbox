@@ -42,10 +42,11 @@ wagons that reach the stage take it, run back on the return line and go through
 the stages again. The card lists the ways back a stage has, each with Remove.
 The day plays again on the changed track. The two ends of the track stay as
 they are. Once you have added a stage, the bar has a "Take this line" button.
-It saves the track as a yardr line, `sandbox.tar`, and shows the two commands
-that unpack it and check it. `yardr line apply` installs it. It works with a
-finger as well as a mouse. Nothing is saved; a reload gives the bare track
-back.
+It saves the track as a yardr line, `sandbox.tar`, and shows the three commands
+that unpack it, check it and install it (`yardr line apply`). A "Get yardr" link
+beside the button opens https://yardr.dev/#install in a new tab, for a visitor
+who has no yardr. It works with a finger as well as a mouse. Nothing is saved; a
+reload gives the bare track back.
 
 ## Following a yard as it runs
 

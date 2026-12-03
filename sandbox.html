@@ -55,12 +55,14 @@
       <input id="scrub" type="range" min="0" value="0" step="1000" aria-label="Time of the yard" />
       <output id="clock"></output>
       <output id="event"></output>
-      <!-- The track as a line yardr installs, from the first stage added to it: a row of the bar under the player's. The button downloads sandbox.tar and shows the two lines that unpack it and check it; each is one piece of text that a tap selects whole, and on a phone it wraps. -->
+      <!-- The track as a line yardr installs, from the first stage added to it: a row of the bar under the player's. The button downloads sandbox.tar and shows the three lines that unpack it, check it and install it; each is one piece of text that a tap selects whole, and on a phone it wraps. The link beside the button, which shows with the row, says where to get yardr. It opens in a tab of its own, since the sandbox keeps nothing and leaving the page would lose the visitor's track. -->
       <div id="take" hidden>
         <button id="take-go" type="button">Take this line</button>
-        <div id="take-how" role="group" aria-label="Unpack the line and check it" hidden>
+        <a id="take-get" href="https://yardr.dev/#install" target="_blank" rel="noopener">Get yardr</a>
+        <div id="take-how" role="group" aria-label="Unpack the line, check it and install it" hidden>
           <code>mkdir sandbox &amp;&amp; tar -xf sandbox.tar -C sandbox</code>
           <code>yardr line check ./sandbox --depot &lt;depot&gt;</code>
+          <code>yardr line apply ./sandbox --depot &lt;depot&gt;</code>
         </div>
       </div>
     </div>
