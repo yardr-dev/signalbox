@@ -44,6 +44,12 @@ export interface Stage {
   group?: string;
   // The stages a bead can move to from here, as the flow's transitions say.
   next?: string[];
+  // The ways back a visitor to the sandbox gave the stage (src/edit.ts): an
+  // outcome's name, and the earlier stage a bead that ends with it goes to,
+  // which is in next as well. Only a description has them: a snapshot's stage
+  // is cut down to the fields src/project.ts names, so a yard played from a
+  // description has none.
+  outcomes?: Record<string, string>;
   // Only a person moves a bead on from here.
   human?: boolean;
   terminal?: boolean;

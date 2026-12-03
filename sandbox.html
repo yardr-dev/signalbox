@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>signalbox sandbox</title>
+    <!-- No icon yet, and no request for one. -->
+    <link rel="icon" href="data:," />
+  </head>
+  <body class="sandbox">
+    <div id="yard"></div>
+    <div id="note"></div>
+    <!-- A stage to add to the track: opened by a tap or a click on a plus between two platforms. Opened by one on a platform that was added, it is that stage's card instead: its name, Rename and Remove, and the ways back it has, each with Remove, and one to add: a stage to send wagons back to, and the outcome's name. A sheet along the bottom edge on a narrow window, beside the press on a wide one. -->
+    <form id="add" role="dialog" aria-labelledby="add-title" hidden>
+      <h2 id="add-title">Add a stage</h2>
+      <p id="add-where" class="meta"></p>
+      <div id="add-kinds" class="kinds" role="radiogroup" aria-labelledby="add-kind">
+        <span id="add-kind">Run by</span>
+        <label><input type="radio" name="kind" value="agent" checked /><span>agent</span></label>
+        <label><input type="radio" name="kind" value="person" /><span>person</span></label>
+        <label><input type="radio" name="kind" value="script" /><span>script</span></label>
+      </div>
+      <label class="field">
+        <span>Name</span>
+        <input id="add-name" name="name" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="lint" aria-describedby="add-help" />
+      </label>
+      <!-- What a name is, until one is refused: then why, in its place. -->
+      <p id="add-help" class="meta" aria-live="polite">Lower case letters, figures and hyphens</p>
+      <!-- Only a card has it. The list is of what the stage has, and is left out while it has none; its Remove buttons are made by the page. The choice is of the stages before this one. -->
+      <div id="add-links" class="links" role="group" aria-label="Send back" hidden>
+        <ul id="add-linked" class="linked" hidden></ul>
+        <label class="field">
+          <span>Send back to</span>
+          <span class="choice"><select id="add-to" name="to"></select></span>
+        </label>
+        <label class="field">
+          <span>Outcome</span>
+          <input id="add-outcome" name="outcome" type="text" value="changes" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="add-outcome-help" />
+        </label>
+        <p id="add-outcome-help" class="meta" aria-live="polite">Lower case letters, figures and hyphens</p>
+        <button id="add-link" type="button">Add</button>
+      </div>
+      <div class="actions">
+        <button id="add-cancel" type="button">Cancel</button>
+        <button id="add-remove" type="button" hidden>Remove</button>
+        <button id="add-go" type="submit" class="primary">Add</button>
+      </div>
+    </form>
+    <!-- The player of the day: what plays is the made-up yard of src/demo.ts (START), with what was added to it. -->
+    <div id="bar">
+      <button id="play" type="button">Play</button>
+      <!-- Up to 720px wide the label stops at "Made up", so that the bar's row, or at phone width its first row, fits (src/style.css); the title says the rest. -->
+      <span id="demo" title="A made-up yard, not yours. What you add stays in this page and is gone when it is reloaded.">Made up<span class="saved"> · nothing is saved</span></span>
+      <span id="speeds" role="group" aria-label="Speed"></span>
+      <input id="scrub" type="range" min="0" value="0" step="1000" aria-label="Time of the yard" />
+      <output id="clock"></output>
+      <output id="event"></output>
+      <!-- The track as a line yardr installs, from the first stage added to it: a row of the bar under the player's. The button downloads sandbox.tar and shows the three lines that unpack it, check it and install it; each is one piece of text that a tap selects whole, and on a phone it wraps. The link beside the button, which shows with the row, says where to get yardr. It opens in a tab of its own, since the sandbox keeps nothing and leaving the page would lose the visitor's track. -->
+      <div id="take" hidden>
+        <button id="take-go" type="button">Take this line</button>
+        <a id="take-get" href="https://yardr.dev/#install" target="_blank" rel="noopener">Get yardr</a>
+        <div id="take-how" role="group" aria-label="Unpack the line, check it and install it" hidden>
+          <code>mkdir sandbox &amp;&amp; tar -xf sandbox.tar -C sandbox</code>
+          <code>yardr line check ./sandbox --depot &lt;depot&gt;</code>
+          <code>yardr line apply ./sandbox --depot &lt;depot&gt;</code>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/sandbox.ts"></script>
+  </body>
+</html>

@@ -963,10 +963,11 @@ describe("the snapshot", () => {
 });
 
 describe("the status", () => {
-  // Two with sessions (one waiting on a person too), two waiting, one neither.
+  // Two hold a session: a is a manual group's claim, which the yard says is
+  // not worked, and b an agent's. Two wait on a person (b is one), one neither.
   const crew = [
-    { id: "signalbox-a", title: "a", type: "task", stage: "backlog", status: "open", depot: "signalbox", priority: 1, group: "backlog", session: "4wbdbdwypgzzjr5vgfwr" },
-    { id: "signalbox-b", title: "b", type: "task", stage: "decide", status: "open", depot: "signalbox", priority: 2, group: "builders", session: "8xkq2m0vn9zzjr5vgfwr" },
+    { id: "signalbox-a", title: "a", type: "task", stage: "backlog", status: "open", depot: "signalbox", priority: 1, group: "backlog", session: "4wbdbdwypgzzjr5vgfwr", working: false },
+    { id: "signalbox-b", title: "b", type: "task", stage: "decide", status: "open", depot: "signalbox", priority: 2, group: "builders", session: "8xkq2m0vn9zzjr5vgfwr", working: true },
     { id: "signalbox-c", title: "c", type: "task", stage: "decide", status: "open", depot: "signalbox", priority: 3 },
     { id: "signalbox-d", title: "d", type: "task", stage: "review", status: "open", depot: "signalbox", priority: 4 },
   ];
@@ -981,8 +982,9 @@ describe("the status", () => {
     const s = await start(y);
     const snap = (await (await fetch(`${s.url}/api/snapshot`)).json()).yard;
     const taken = snap.taken_at;
-    // Both beads hold a session, so they stay working for the board.
-    expect(snap.beads.slice(0, 2).map((b) => b.working)).toEqual([true, true]);
+    // Both hold a session, and the board has what the yard says: a manual
+    // group's claim is not worked.
+    expect(snap.beads.slice(0, 2).map((b) => b.working)).toEqual([false, true]);
     const asked = y.asked.length;
     const response = await fetch(`${s.url}/api/status`);
     expect(response.status).toBe(200);
@@ -1121,8 +1123,8 @@ describe("the status", () => {
 describe("the badge", () => {
   // The same crew as the status: one at work, two waiting on a person.
   const crew = [
-    { id: "signalbox-a", title: "a", type: "task", stage: "backlog", status: "open", depot: "signalbox", priority: 1, group: "backlog", session: "4wbdbdwypgzzjr5vgfwr" },
-    { id: "signalbox-b", title: "b", type: "task", stage: "decide", status: "open", depot: "signalbox", priority: 2, group: "builders", session: "8xkq2m0vn9zzjr5vgfwr" },
+    { id: "signalbox-a", title: "a", type: "task", stage: "backlog", status: "open", depot: "signalbox", priority: 1, group: "backlog", session: "4wbdbdwypgzzjr5vgfwr", working: false },
+    { id: "signalbox-b", title: "b", type: "task", stage: "decide", status: "open", depot: "signalbox", priority: 2, group: "builders", session: "8xkq2m0vn9zzjr5vgfwr", working: true },
     { id: "signalbox-c", title: "c", type: "task", stage: "decide", status: "open", depot: "signalbox", priority: 3 },
     { id: "signalbox-d", title: "d", type: "task", stage: "review", status: "open", depot: "signalbox", priority: 4 },
   ];

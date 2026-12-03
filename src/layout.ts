@@ -33,6 +33,8 @@ export interface Point {
 // Along a track.
 export const STAGE_PITCH = 12;
 export const PLATFORM_LENGTH = 9.4;
+// Across a track: how deep a platform's slab is.
+export const PLATFORM_WIDTH = 1.4;
 // A platform's standing room: three wagons, the first at the front (right).
 export const SLOTS = 3;
 export const SLOT_PITCH = 2.95;
@@ -155,6 +157,18 @@ export interface Platform {
   terminal: boolean;
   // A review stage carries a signal.
   signal: boolean;
+}
+
+// How far right of a platform's middle its name stands, at its right end: in
+// the middle it would cover the wagons behind it, further left the sheds'
+// names.
+const NAME_X = 3.2;
+
+// Where a platform's name stands: on its edge away from its track. The scene
+// puts the name there, and a page that takes a press on the name finds it
+// there.
+export function nameAt(p: Platform): Point {
+  return { x: p.at.x + NAME_X, z: p.at.z + (p.siding ? -1 : 1) * (PLATFORM_WIDTH / 2) };
 }
 
 export interface Place {

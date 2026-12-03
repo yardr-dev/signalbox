@@ -87,6 +87,12 @@ export interface World {
   // key: the bead's group when it has one, else the first the stage is routed
   // to, where that is a group of scripts. None at any other stage.
   works(bead: Bead, stage: string): string | undefined;
+  // Whether a session of the group works the bead it has claimed: yardr's
+  // rule (internal/web/beads.go working()). A bead a manual group holds has a
+  // session too, and is a person's turn, not worked. A bead of any other
+  // runner is worked, and so is one of a group the yard does not list, or of
+  // none.
+  working(group: string | undefined): boolean;
 }
 
 export function world(yard: Yard, log: Log): World {
@@ -118,6 +124,7 @@ export function world(yard: Yard, log: Log): World {
       const group = bead.group ?? routed.find(scripts);
       return group !== undefined && routed.includes(group) && scripts(group) ? shedKey(bead.depot, at.name, stage, group) : undefined;
     },
+    working: (group) => yard.groups.find((g) => g.name === group)?.runner !== "manual",
   };
 }
 
@@ -358,16 +365,18 @@ function moved(state: State, event: YardEvent, w: World): State {
     }
     case "claimed":
       if (!here) return state;
-      return put({ ...fresh(here), working: true, ...(data.group !== undefined ? { group: data.group } : {}) }, data.session);
+      return put({ ...fresh(here), working: w.working(data.group ?? here.group), ...(data.group !== undefined ? { group: data.group } : {}) }, data.session);
     case "started":
       // The claim came first and said the same, unless the window began
-      // between the two.
+      // between the two. A manual group's claim is not working, so its start
+      // comes through here too, and leaves it not working.
       if (!here || here.working === true) return state;
-      return put({ ...fresh(here), working: true }, data.session);
+      return put({ ...fresh(here), working: w.working(here.group) }, data.session);
     case "session_unblocked":
-      // Someone answered what it asked: it is at work again.
+      // Someone answered what it asked: it is at work again, unless a manual
+      // group holds it.
       if (!here || here.fault?.kind !== "blocked") return state;
-      return put({ ...fresh(here), working: true }, data.session);
+      return put({ ...fresh(here), working: w.working(here.group) }, data.session);
     case "held":
       if (!here) return state;
       return put({ ...here, working: false, hold: true });
@@ -458,7 +467,8 @@ export function opening(yard: Yard, log: Log, w: World = world(yard, log)): Stat
     if (first === undefined) {
       beads.push({ ...bead, stage });
     } else if (first.kind === "advanced" && first.data?.group !== undefined && !hold) {
-      beads.push({ ...at, group: first.data.group, working: true });
+      // The group that had it was working it, unless it is a manual group.
+      beads.push({ ...at, group: first.data.group, working: w.working(first.data.group) });
     } else {
       beads.push(hold ? { ...at, hold } : at);
     }

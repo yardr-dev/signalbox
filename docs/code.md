@@ -14,13 +14,115 @@
   `events.json`, `layout.json` and `quota.json`, a made-up yard and one day
   of it. They are committed: the page plays them when no yard is behind it,
   with "Demo" on the bar, and the tests read them as their fixture. Nothing
-  of a real yard is in them, and none belongs there. The script holds the
-  yard's description (its depots, flows, groups and routes, and each bead
-  with the stages it passes on the day), plays it, and passes the lists and
-  the log that come out through `src/project.ts`, as a snapshot's are. A
-  test holds the committed files to what the script writes. The tests name
-  the demo's depots, groups and some of its beads, so a change to the
-  description may need them brought along.
+  of a real yard is in them, and none belongs there. The script plays the
+  description in `src/demo.ts` with the alias a snapshot gives a session
+  (`scripts/yard.mjs`), writes what comes out, and keeps the author's guard:
+  no event of the day within a minute of the snapshot. A test holds the
+  committed files to what the script writes. The tests name the demo's
+  depots, groups and some of its beads, so a change to the description may
+  need them brought along.
+- `src/demo.ts` holds the demo's yard, described, as one value
+  (`DESCRIPTION`: its depots, flows, groups and routes, and each bead with
+  the stages it passes on the day), and `play(description, alias)`, which
+  plays the day. From the description a small yard is played: sessions take
+  the places their group has, wait when there is none, and leave after their
+  minutes, whoever they are (a step of a person's group that has none leaves
+  at its time), and every step is logged as yardr logs it. The lists and the
+  log that come out pass through `src/project.ts` as a real snapshot's do,
+  and the layout is made from slot 0: what `play` returns is the four files
+  of a snapshot. The day ends with the snapshot: an event that would come
+  after it is left out. The same description gives the same day, to the
+  byte. Node runs the file as it is, with only its types stripped, so it has
+  no enum or parameter property and no import of node's, and the sandbox
+  page plays it in the browser, naming a session with `pageAlias`. `START`
+  is the yard the sandbox opens on, a value of its own that has nothing of
+  the demo in it: one depot, one flow, one track of two platforms, `new` and
+  `merged`, no group, crew or peer, and sixteen beads that come in a few
+  minutes apart and go straight through, so there are wagons moving from the
+  first second and nothing else is drawn.
+- `src/edit.ts`, pure, is what a visitor to the sandbox does to that
+  description. `addStage` puts a stage between two neighbouring platforms of
+  a track: the stage after the first leads on to it instead of the second,
+  and it leads to the second. It has a group of its own, `<depot>-<name>`, run
+  by an agent, a person or a script, at most two at once, and the route to
+  it; and each bead that went from the first to the second goes by it, and
+  stands there four minutes. It refuses, with a reason the page shows, a
+  name that is not a stage's, one the depot has already for a stage or a
+  group, and two platforms that are not neighbours on the track or between
+  which no bead goes. `removeStage` takes one off again: each stage that led
+  to it leads on to what it led to, with no repeats and none leading to
+  itself, its steps are gone from every plan, a step that names it as the way
+  on names what it led to first, and its group goes with the routes to the
+  group. `renameStage` calls a stage something else: the stage, each next that
+  names it, and each step that stands at it or names it as the way on. Its
+  group follows: it takes the new name in the list, in the stage and in each
+  route to it, so the building's sign says the new name and the old name is
+  free for a stage added next. The route to the stage follows it, or the
+  platform would lose its building. Both change only a stage that `addStage`
+  put on a track, which is one whose group is the `<depot>-<stage>` it gave.
+  Any other stage came with the yard, and its group may be shared with other
+  stages and depots, so both refuse it, as they refuse the two ends of the
+  track, the stage where it begins and the terminal one. `renameStage` refuses
+  a name as `addStage` does, for the stage and for its group. `addLink` gives a
+  stage that was added a way back: an outcome, named as a session ends with
+  it, that sends a bead to a stage before it on the track, as a review's
+  `changes` sends work back to `new`. The stage's `outcomes` map, which a
+  stage of the description may have beside its next, gets `outcome: to`, and
+  its next gets `to`. Of the beads whose plan passes the stage, those with
+  `chance(id + stage)` under a third go back once: their step at the stage
+  names the outcome and `to` as the way on, and the steps from `to` up to the
+  stage again follow it with the minutes halved, odd ones up, before the rest
+  of the plan. The wagon's run back on the return line is the picture, and
+  nothing else is drawn. A bead goes back at most once at a stage, so a second
+  outcome of a stage takes beads that the outcome's name picks from those the
+  first did not take. It refuses the track's two ends and a stage that came
+  with the yard, a `to` that does not stand before the stage on the main line,
+  an outcome name that is not a stage's kind of name, and an outcome the stage
+  has. `removeLink` takes one off, plans included: the copy that followed each
+  step that named the outcome goes with it, so that `addLink` and `removeLink`
+  of one link give the description back to the byte. `removeStage` takes a
+  stage's links first, its own and those that go to it, and `renameStage`
+  renames them: a stage keeps its own, and a way back to it goes to its new
+  name. `earlier` and
+  `linksOf` are what the card asks: the stages a stage can send wagons back to,
+  and the ways back it has. `between` says
+  which two platforms of a track a place on the ground is between, from the
+  layout's platform positions: near the track's centre line, between the
+  middles of the two, a siding left out.
+  `added` lists the platforms between a track's ends, the ones a visitor may
+  rename or take off, and `platformAt` says which platform a place on the
+  ground is on: over its slab, which is no part of the track between
+  platforms. `pressed` says which mark a press on the page is on, a gap's
+  plus or a platform's: a square of 48 CSS px round the mark, whatever the
+  zoom, and the nearer middle where two squares meet.
+- `src/line.ts`, pure, makes the track a visitor built into a yardr line, as
+  `yardr docs lines` describes one. `lineOf(description)` reads the
+  description's one depot and its flow `default`, and returns a map of paths to
+  text for a line named `sandbox`, of `kind: git`. Its `pack.yaml` lists the
+  stages, each with the group that works it and a stage file. No group works
+  the stage a bead comes in at, so the line gives it `waiting`, a group of
+  people. A stage a person works leaves by a manual move to each stage it
+  leads to. A stage an agent or a script works reports `done`, to the first
+  stage it leads to, and each way back the visitor gave it under the name they
+  chose. A stage it leads to that no outcome names is a manual move. So is the
+  stage a way back named `done` leads to, because a key twice is no line. The
+  stage that ends the track is `{ end: true }` with no file, which yardr
+  refuses there. A group is `people: true`, `agent: roles/<group>.md` or
+  `run: scripts/<group>.sh`, the last two with the limit the sandbox gave it.
+  The stage files, roles and scripts are placeholders for a person to fill, a
+  few lines each. The file of a stage a person works ends with the `## Ask`
+  that puts a bead in front of its people, and a script is `#!/bin/sh`, a
+  comment and `exit 0`. A name YAML would read as a boolean is quoted. The
+  file is `pack.yaml`, the name yardr reads. `lineOf` refuses, with a reason, a
+  yard that is not one depot with a flow `default`, and a stage whose group
+  the yard lacks.
+- `src/tar.ts`, pure, packs such a map as a ustar archive, which a browser
+  cannot make itself. Each file has a 512-byte header, mode 0644, or 0755 when
+  the file begins `#!`. A path over 100 bytes is split at a slash into the
+  prefix and the name, and a path no header holds is refused. Two empty blocks
+  end the archive. The time in the headers is an argument, so the same files
+  and time give the same bytes. It writes no entries for directories, because
+  tar makes them as it unpacks.
 - `scripts/yard.mjs` asks the view, and runs `aiquokka`, for the snapshot and
   the serve script alike, and `src/project.ts` cuts what they answer down to what the
   page reads: the one place that decides which fields are passed on.
@@ -52,7 +154,9 @@
   The static page and the tests only read it.
   Delete it to have that yard laid out afresh. The demo's is written with
   the demo, from slot 0.
-- `src/yard.ts`: the shape of the snapshot, and of `quota.json`.
+- `src/yard.ts`: the shape of the snapshot, and of `quota.json`. A stage may
+  have `outcomes`, the ways back a visitor to the sandbox gives it: only a
+  description has them, for `src/project.ts` keeps of a stage the fields it names.
 - `src/layout.ts`: from the structure to positions, one pure function. A
   flow's stages stand in the order a bead travels them, its terminal stage
   last. A depot, a flow, a peer and a tower with a slot in `layout.json` keep
@@ -60,7 +164,8 @@
   where it was. A flow's stages keep theirs only while that order is the one
   remembered; when the stages or the transitions change, they are seated
   again and the track closes up. The mapping from yard to railway is
-  decided here.
+  decided here, down to where a platform's name stands (`nameAt`), which the
+  scene draws it at and the sandbox page finds a press on it by.
 - `src/kit.ts`: the models, behind `loadKit`, all Kenney's and CC0, each
   pack's subset with its licence in `public/kit/`: the Train Kit (rails,
   wagons, locomotives), City Kit Industrial in `city/` (the hut is
@@ -128,10 +233,76 @@
 - `src/scene.ts` draws a layout: `draw` what stands still, `refuel` the coal
   in the silos' indicators from a quota, `Stock` the wagons
   and figures, which it moves from one state to the next, each figure with a
-  mixer of its own: one clip at a time, faded into the next. `src/main.ts` is the
-  page: camera, pan and zoom, labels, the bead under the pointer, the card
+  mixer of its own: one clip at a time, faded into the next. `src/view.ts` is
+  how a yard is looked at, for both pages: the scene with its ground, the
+  light of the sky and the sun with its shadows, the camera that looks down
+  at it, orthographic and turned a little off the tracks, the controls that
+  pan and zoom it, the first view that holds the whole yard above the note
+  and the bar, and the two numbers the page asks of the GPU. `src/main.ts` is the
+  page: labels, the bead under the pointer, the card
   of the bead that was clicked, the bar, the arrivals board: the beads in
-  progress and when they are expected, over the yard.
+  progress and when they are expected, over the yard. On a phone or a touch
+  screen the bar's buttons are 48 px each way, the design system's phone rule,
+  as the sandbox's form has it, and the note, the card and the board stand
+  clear of the taller bar.
+  `sandbox.html` and `src/sandbox.ts` are the sandbox page: `START` played
+  in the browser and drawn as the main page draws it, looked at through the
+  same view, with a bar of its own that says the yard is made up and nothing
+  is saved. Above 640 px wide the bar is one row: 42 px tall with a mouse, 66 px
+  on a touch screen. Only the line of the last event and the scrubber give way,
+  and up to 720 px the label says only "Made up", for the whole of it does not
+  fit beside the rest. At 640 px or less the bar wraps so its controls stay on
+  screen. At 390 px, Play, the
+  label and the speeds share the top row, with the scrubber and the clock
+  below, and the line of the last event is left out. At 385 px or less the
+  label moves to the second row, beside the scrubber and the clock, so the bar
+  stays two rows down to 320 px. The page stands the note above the bar by the
+  bar's height, at any width.
+  It opens playing. A plus stands on every gap of the track all the
+  time, held up on a stem above the rail so that it lies over no platform or
+  wagon, and the track that has had nothing added says what to do. A tap or a
+  click on a plus (the press is a square of 48 px round it, tested on the
+  page, so it is as easy to hit at any zoom) or on the track between two
+  platforms opens a form: agent, person or script, and a name. A tap or a
+  click on a platform that was added opens the same form as a stage's card,
+  with its name, Rename and Remove, and the stage's ways back above its
+  buttons: each it has, with Remove, then "Send back to", a choice of the stages
+  before it, an outcome's name (`changes` to begin with) and Add. Enter in the
+  outcome's name is that Add, not Rename. A platform is pressed at its middle and at
+  its name, a square of 48 px round each, and anywhere on its slab, found
+  where the press meets the slab's top. A plus is tried first, so a press on a
+  plus never opens a platform. A platform is tried before the track, so a
+  press on a slab opens the card of one that was added, and opens nothing on
+  one of the track's two ends, which have no card. A tap is one finger up
+  where it went down, so a drag or a pinch opens nothing. Under 600 px wide
+  the form is a sheet along the bottom edge, above the bar, and above the
+  on-screen keyboard where the visual viewport says there is one. On Add the
+  stage is added to the description, the day is played again, the picture is
+  drawn again as the main page does for a yard that grew, and the replay
+  starts from the window's start, playing; a name the edit refuses is said in
+  the form. Rename and Remove do the same with their edit, at the speed the
+  visitor chose; a way back given or taken off is the same, and the card
+  closes after it. The track is fitted again, and where all of it would be
+  smaller than a wagon can be told apart at, the view holds the platform at
+  the change at that zoom instead: the new one, the renamed one, or the one
+  that closed up into the place of a platform taken off. From the first stage
+  added to the track, the bar has a row under the player's with a "Take this
+  line" button. The button saves `sandbox.tar`, the track as a line
+  (`src/line.ts`, `src/tar.ts`), and then shows the three lines that unpack,
+  check and install it: `mkdir sandbox && tar -xf sandbox.tar -C sandbox`,
+  `yardr line check ./sandbox --depot <depot>` and
+  `yardr line apply ./sandbox --depot <depot>`. A tap selects a line whole, for
+  copying, and on a phone a line wraps. yardr checks and installs a line that
+  has flows against a depot, so the visitor names theirs. Beside the button, a
+  "Get yardr" link opens https://yardr.dev/#install, where yardr is installed,
+  in a tab of its own: the sandbox keeps nothing, so leaving the page would lose
+  the track. It shows with the row, stands in the button's line, so that it adds
+  no height on a phone, and is 48 px tall on a phone or a touch screen, as the
+  button is. The row belongs to the bar, so the note and the form stand above it
+  by the bar's height, as they stand above the player. While the row shows, the
+  bar wraps at any width. The button is the bar's own, 48 px on a phone or a
+  touch screen. The row goes when the track has no stage added again. It has no
+  sound, no bead card and no board, and it is day or night as the system says.
   `src/card.ts` builds the card's text, pure: from the yard's answer, or
   from the snapshot's bead alone. `src/board.ts` builds the board's rows,
   pure: what is in progress, ordered by expected arrival where the yard

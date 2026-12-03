@@ -418,14 +418,12 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
     log = { ...log, seq: seqs.length > 0 ? Math.max(...seqs) : undefined };
     // For /api/status and /api/badge: every depot of the yard, served or
     // not, so yardr.dev's header and the README's badge show how busy the
-    // yard is. At work, and waiting on a person in
-    // decide. A bead held by a manual group (backlog, siding) holds a
-    // session, so its working is true, but no agent is at work on it: left
-    // out of the count. The counts alone leave: no names, titles or ids.
-    // Counted here, before the cut below: the snapshot stays filtered.
-    const runners = new Map(now.groups.map((g) => [g.name, g.runner]));
-    const atWork = (b) => b.working && runners.get(b.group) !== "manual";
-    status = { working: now.beads.filter(atWork).length, waiting: now.beads.filter((b) => b.stage === "decide").length, taken_at: now.taken_at };
+    // yard is. At work, and waiting on a person in decide. The yard says
+    // which beads are worked: a bead a manual group holds for a person
+    // (backlog, siding) has a session and is not, so it is not counted. The
+    // counts alone leave: no names, titles or ids. Counted here, before the
+    // cut below: the snapshot stays filtered.
+    status = { working: now.beads.filter((b) => b.working).length, waiting: now.beads.filter((b) => b.stage === "decide").length, taken_at: now.taken_at };
     if (served.size > 0) {
       // From the whole yard, hidden depots too: the feed reads it until
       // the next snapshot.

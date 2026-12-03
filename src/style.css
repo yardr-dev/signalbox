@@ -191,6 +191,9 @@ body.replay #note {
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
+  /* A row wider than the window scrolls, at any width (see the controls' rule
+     below). */
+  overflow-x: auto;
   background: var(--pill);
 }
 
@@ -214,7 +217,10 @@ body.replay #note {
   background: var(--ink);
 }
 
-#play {
+/* Play and Pause are as wide as each other, so the bar does not shift when it is
+   pressed. The bar's id is in the selector so that the 48px of a touch screen
+   (below) does not lower it. */
+#bar #play {
   min-width: 56px;
 }
 
@@ -283,19 +289,17 @@ body.replay #note {
   text-overflow: ellipsis;
 }
 
-/* At phone width the bar's controls would run past the edge: they scroll
-   within the bar instead, so every button stays in reach. */
-@media (max-width: 640px) {
-  #bar {
-    overflow-x: auto;
-  }
-
-  #bar button,
-  #views,
-  #demo,
-  #clock {
-    flex: none;
-  }
+/* The bar scrolls sideways at whatever width its row runs past the edge, so
+   that every button and the clock stay in reach: at phone width, and in a
+   window up to about 730px wide, or 770px with the 48px buttons of a touch
+   screen (below), where the whole row does not fit. A button, the label and
+   the clock keep their width. The line of the last event and the scrubber give
+   way first, and what is still too wide scrolls. */
+#bar button,
+#views,
+#demo,
+#clock {
+  flex: none;
 }
 
 /* One bead, at the right: above the yard, clear of the player's bar. */
@@ -605,4 +609,710 @@ body.replay #board {
   #board td.line::before {
     content: "Line ";
   }
+}
+
+/* The sandbox page (sandbox.html) is the main page's, but for its form and the
+   plus that shows where a stage would stand. Those are drawn with the yardr
+   design system's tokens (yardr-dev/yardr-design, tokens/colors.css): the
+   names and the values as the system has them, dusk by night and its light
+   theme by day, which the page sets on the root as it does for the rest. */
+body.sandbox {
+  --surface-popover: #232426;
+  --surface-raised: #1c1d1f;
+  --surface-sunken: #101112;
+  --surface-hover: #232426;
+  --surface-pressed: #2a2b2e;
+  --border-subtle: #27282b;
+  --border-strong: #333538;
+  --border-hover: #46484c;
+  --text-primary: #e9e9ea;
+  --text-secondary: #abadb0;
+  --text-disabled: #808286;
+  --text-on-accent: #ffffff;
+  --text-error: #e5675a;
+  --text-link: #7aa2f7;
+  --accent: #d3602f;
+  --button-primary: #b54e22;
+  --button-primary-hover: #c0552a;
+  --button-primary-pressed: #8f3c19;
+  --focus-ring: #e2794a;
+  --shadow-popover: 0 6px 20px rgb(4 5 7 / 0.4), 0 0 0 1px var(--border-strong);
+}
+
+:root[data-theme="light"] body.sandbox {
+  --surface-popover: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #ededeb;
+  --surface-hover: #ededeb;
+  --surface-pressed: #e2e2df;
+  --border-subtle: #e2e2df;
+  --border-strong: #cfcfcb;
+  --border-hover: #b3b3ae;
+  --text-primary: #161718;
+  --text-secondary: #5b5e64;
+  --text-disabled: #8e9196;
+  --text-error: #b3382c;
+  --text-link: #1a56c8;
+  --focus-ring: #b54e22;
+  --shadow-popover: 0 6px 20px rgb(20 20 20 / 0.12), 0 0 0 1px var(--border-strong);
+}
+
+/* The plus on a gap of the track, where a stage can be added. It stands there
+   all the time, so that a finger need not hover to find it: a rust disc with a
+   white cross drawn here (no glyph), the same size on the page at any zoom, held
+   up on a stem from the rail. On the rail it would lie over the platforms, their
+   names and the wagons. The label's element is the point on the rail, and the
+   page gives --lift, how far up the disc's middle is. The press it takes is a
+   square of 48px round the disc, which the page tests itself (HIT in
+   src/edit.ts). The disc's ring is the ground's own colour, to keep it clear of
+   what is behind it. */
+.label.add {
+  width: 0;
+  height: 0;
+  padding: 0;
+  border-radius: 0;
+  color: var(--text-on-accent);
+  background: none;
+}
+
+.label.add::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  bottom: 0;
+  width: 2px;
+  height: calc(var(--lift) - 14px);
+  background: var(--button-primary);
+}
+
+.label.add .disc {
+  position: absolute;
+  left: -14px;
+  bottom: calc(var(--lift) - 14px);
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--button-primary);
+  outline: 2px solid var(--ground);
+}
+
+.label.add .disc::before,
+.label.add .disc::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 1px;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+}
+
+.label.add .disc::before {
+  width: 12px;
+  height: 2px;
+}
+
+.label.add .disc::after {
+  width: 2px;
+  height: 12px;
+}
+
+/* The one under the pointer, and the one a form is open for. */
+.label.add.hot::before,
+.label.add.hot .disc {
+  background: var(--button-primary-hover);
+}
+
+.label.add.hot .disc {
+  outline-color: var(--focus-ring);
+}
+
+/* What to do, over the plus of a track nobody has added to yet. */
+.label.add .words {
+  position: absolute;
+  bottom: calc(var(--lift) + 22px);
+  /* From the disc's left edge on, not centred over it: on a phone the depot's
+     name stands to the left of the first plus, and a centred line would lie
+     over it. */
+  left: -14px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--pill);
+}
+
+/* The form a tap or a click on a plus opens: a popover beside the press, and on a
+   narrow window a sheet along the bottom edge (below). */
+#add {
+  position: fixed;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(300px, calc(100vw - 16px));
+  /* A window too short for it, or a keyboard in the way, scrolls the form. */
+  max-height: calc(var(--room, 100vh) - 16px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-primary);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-popover);
+}
+
+#add[hidden] {
+  display: none;
+}
+
+#add h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+#add .meta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+
+#add .meta.error {
+  color: var(--text-error);
+}
+
+#add .kinds {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#add .kinds > span {
+  flex: none;
+  margin-right: 6px;
+  font-weight: 500;
+}
+
+/* A choice of three, each a bordered control: the radio itself lies over it,
+   unseen, so that it can be reached and chosen from the keyboard. */
+#add .kinds label {
+  position: relative;
+  flex: 1;
+}
+
+#add .kinds input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#add .kinds label span,
+#add button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  cursor: pointer;
+  transition:
+    background-color 120ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    border-color 120ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+#add .kinds label:hover span,
+#add button:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+}
+
+#add .kinds input:checked + span {
+  border-color: var(--accent);
+  background: var(--surface-pressed);
+}
+
+#add .kinds input:focus-visible + span,
+#add button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+#add button.primary {
+  border-color: transparent;
+  color: var(--text-on-accent);
+  background: var(--button-primary);
+}
+
+#add button.primary:hover {
+  border-color: transparent;
+  background: var(--button-primary-hover);
+}
+
+#add button.primary:active {
+  background: var(--button-primary-pressed);
+}
+
+#add .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 500;
+}
+
+#add input[type="text"] {
+  box-sizing: border-box;
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text-primary);
+  background: var(--surface-sunken);
+  transition: border-color 120ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+#add input[type="text"]::placeholder {
+  color: var(--text-disabled);
+}
+
+#add input[type="text"]:hover {
+  border-color: var(--border-hover);
+}
+
+#add input[type="text"]:focus {
+  outline: none;
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
+}
+
+#add input[type="text"][aria-invalid="true"] {
+  border-color: var(--text-error);
+}
+
+#add .actions {
+  display: flex;
+  gap: 8px;
+}
+
+#add .actions button {
+  flex: 1;
+}
+
+/* A stage's card has its ways back between its name and its buttons, set off by
+   a hairline: the ones the stage has, each with Remove, then a stage to send
+   wagons back to, an outcome's name and Add. */
+#add .links {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+#add .linked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#add .linked li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* The outcome's name, and where it goes in quieter text. A long name breaks
+   where it is, so that its Remove stays on the card. */
+#add .linked .what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+#add .linked .what b {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+#add .linked button {
+  flex: none;
+}
+
+/* A choice of stages is the browser's own select, so that a phone brings its
+   own list, with the chevron the design system's select has, drawn here as the
+   plus is: this page loads no icon font. */
+#add .choice {
+  position: relative;
+  display: flex;
+}
+
+#add .choice::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--text-secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-75%) rotate(45deg);
+  pointer-events: none;
+}
+
+#add .choice:hover::after {
+  border-color: var(--text-primary);
+}
+
+#add select {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  padding: 0 32px 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  cursor: pointer;
+  transition:
+    background-color 120ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    border-color 120ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+#add select:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+}
+
+#add select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+#add select option {
+  color: var(--text-primary);
+  background: var(--surface-popover);
+}
+
+/* A stage's card is this form with parts left out: no kind, no place, Remove
+   beside Cancel. The kinds' and the buttons' own display would show them past
+   the attribute. */
+#add [hidden] {
+  display: none;
+}
+
+/* A narrow window: the form is a sheet along the bottom edge, above the bar.
+   The page gives it two lengths (arrange in src/sandbox.ts): where its bottom is,
+   which is the bar's top, or the top of the on-screen keyboard where that
+   covers the bar, and how much room there is above that; so neither the name
+   nor Add is under the keyboard, and a form taller than the room scrolls. */
+@media (max-width: 599px) {
+  #add {
+    left: 0;
+    right: 0;
+    bottom: var(--bottom, 0);
+    width: auto;
+    max-height: var(--room, 100%);
+    border-radius: 8px 8px 0 0;
+  }
+}
+
+/* A phone, or any window a finger works: the design system's phone roles
+   (tokens/typography.css, tokens/spacing.css), 48px controls, and a name at
+   16px, below which iOS Safari zooms the page when the field takes focus. The
+   player's bar follows it too, on both pages: its buttons are 48px each way,
+   and the speeds 8px apart, so the bar is 66px tall for one row. The sandbox's
+   link to get yardr is a target of the bar's as well, 48px tall. The main page's
+   note, card and board are set clear of it below; the sandbox's note stands by
+   the bar's own height (size in src/sandbox.ts). */
+@media (max-width: 599px), (pointer: coarse) {
+  #add {
+    gap: 16px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  #add h2 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  #add .meta {
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  #add .field,
+  #add .kinds > span {
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  #add .kinds label span,
+  #add button,
+  #add select,
+  #add input[type="text"] {
+    height: 48px;
+  }
+
+  /* A field's text is the body's 16px: below it iOS Safari zooms the page when
+     the field takes focus. Its label is 14px, and a field inherits that from the
+     label it stands in unless it says otherwise. */
+  #add select,
+  #add input[type="text"] {
+    font-size: 16px;
+  }
+
+  #bar button,
+  body.sandbox #take-get {
+    min-height: 48px;
+    min-width: 48px;
+  }
+
+  #speeds {
+    gap: 8px;
+  }
+
+  /* The sandbox's first row at phone width, Play, the label and the speeds,
+     needs 386.1px with its items 8px apart (a step of the design system's
+     spacing, as the speeds are) and 390px with them 10px apart: on a phone 390px
+     wide the speeds would stand in a row of their own, and the bar be three rows
+     tall. Up to 385px wide the label leaves that row for the second (the last
+     rule of this sheet). */
+  body.sandbox #bar {
+    gap: 8px;
+  }
+
+  /* The note, the card and the board stand clear of a bar of 42px. The bar is
+     66px here, 24px taller. */
+  body.replay #note {
+    bottom: 74px;
+  }
+
+  body.replay #card,
+  body.replay #board {
+    max-height: calc(100% - 98px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #add .kinds label span,
+  #add button,
+  #add select,
+  #add input[type="text"] {
+    transition-duration: 0ms;
+  }
+}
+
+/* A finger on the picture pans and pinches it: no flash of the browser's tap
+   highlight, no selection and no callout where it rests. */
+body.sandbox #yard {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* Above 640px the bar is one row: 42px with a mouse, 66px with a coarse pointer.
+   Only the line of the last event and the scrubber give way. The label used to
+   shrink with the event line, which asks for a third of the row, until it
+   wrapped onto two or three lines and the bar grew over the note. It now keeps
+   its width on one line, and a button and the clock with it, as on the main
+   page (above). The event line and scrubber share what is left; the
+   scrubber keeps its 80px, and the line shrinks to nothing before anything else
+   does, with its ellipsis. */
+body.sandbox #bar button,
+body.sandbox #demo,
+body.sandbox #clock {
+  flex: none;
+  white-space: nowrap;
+}
+
+body.sandbox #event {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* The whole label, "Made up · nothing is saved", needs a row of about 665px
+   with no line of the last event: Play 56, the label 173, the speeds 178, the
+   scrubber's 80 at least, the clock 98, and the gaps and the padding. On a touch
+   screen, where the buttons are 48px (below), it needs about 695px. So up to
+   720px the label stops at "Made up" (its title says the rest), and the whole
+   of it comes with about 55px to spare, 25px on touch, for a face wider than
+   the one this was measured in. */
+@media (max-width: 720px) {
+  body.sandbox #demo .saved {
+    display: none;
+  }
+}
+
+/* The bar at phone width. The main page's bar scrolls sideways there (above),
+   which leaves the scrubber and the clock off the edge with nothing to say
+   they are there, and on this page scrubbing the day is the point. So the bar
+   wraps: at 390px Play, the label and the speeds fit in the first row, with
+   the scrubber and clock below, and up to 386px the label moves to the second
+   row (the rule below). For the first row to fit in 390px the label stops at
+   "Made up" (the rule above), and the line of the last event, which would take
+   a third of the second row, is left out. The scrubber is at least half the
+   bar, so from 444px up it does not squeeze in beside the speeds and leave the
+   clock alone below. The bar is then taller than the 54px that body.replay
+   leaves for one row. The page stands the note above the bar by its own
+   height, at any width (size in src/sandbox.ts). */
+@media (max-width: 640px) {
+  body.sandbox #bar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  body.sandbox #event {
+    display: none;
+  }
+
+  body.sandbox #scrub {
+    min-width: 50%;
+  }
+}
+
+/* Up to 385px wide the bar is kept to two rows. With 48px buttons (above) the
+   first row, Play 56.2px, the label 71, the speeds 218.9, two gaps of 8 and 24
+   of padding, needs 386.1px. Without this rule, at 385px the speeds stand in
+   a row of their own and the bar is three rows, 150px tall. Here Play and the
+   speeds keep the first row (283px, where a bar 320px wide has 296), and
+   the label, the scrubber and the clock follow in the second. The label moves
+   and does not go, because it is what says the yard is made up. The scrubber
+   is not half the bar here. At 360px that is 168px, and with the label, the
+   clock and two gaps it would need 353px of a row of 336. It keeps its least
+   width, 80px, and takes what is left, about 150px at 360px. */
+@media (max-width: 385px) {
+  body.sandbox #demo,
+  body.sandbox #scrub,
+  body.sandbox #clock {
+    order: 1;
+  }
+
+  body.sandbox #scrub {
+    min-width: 80px;
+  }
+}
+
+/* The line to take (sandbox.html): a row of the sandbox's bar of its own, from
+   the first stage added to the track, under the player's. While it shows the bar
+   wraps at any width, and the row takes a line to itself; the player's row fits
+   one line above 640px (the rules above), and up to it the bar wraps already. The
+   row comes last, after the three that move to the second row at 385px. The
+   button is the bar's own, so a phone or a touch screen makes it 48px, and filled
+   rust as the form's primary is. The three lines it shows after it is pressed,
+   which unpack the file, check it and install it, are mono, in a chip, and text a
+   tap selects whole, for copying; on a phone they wrap, and a word too long for
+   the row breaks where it must. The link beside the button, Get yardr, shows
+   with the row and comes after the button and ahead of the lines (below). */
+body.sandbox #bar:has(> #take:not([hidden])) {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+body.sandbox #take {
+  order: 2;
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+body.sandbox #take[hidden],
+body.sandbox #take-how[hidden] {
+  display: none;
+}
+
+body.sandbox #bar #take-go {
+  border-color: transparent;
+  color: var(--text-on-accent);
+  background: var(--button-primary);
+}
+
+body.sandbox #bar #take-go:hover {
+  background: var(--button-primary-hover);
+}
+
+body.sandbox #bar #take-go:active {
+  background: var(--button-primary-pressed);
+}
+
+body.sandbox #bar #take-go:focus-visible,
+body.sandbox #take-get:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Get yardr: where a visitor who has no yardr gets it (https://yardr.dev/#install).
+   It stands in the button's line, after the button, so that on a phone, where
+   the lines wrap onto a line below, it shares the button's row and adds no
+   height. Its order is 1, between the button's (none, so 0) and the lines' (2),
+   so that the sheet keeps it there as well as the markup does. Plain text,
+   underlined, in the design system's link colour, which is 5.4:1 on the bar by
+   night and 6.5:1 by day, and --text-primary on hover. It is 48px tall on a
+   phone or a touch screen, as the bar's buttons are (the rule for them above),
+   and its words stay on one line. */
+body.sandbox #take-get {
+  order: 1;
+  display: flex;
+  align-items: center;
+  color: var(--text-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+body.sandbox #take-get:hover {
+  color: var(--text-primary);
+}
+
+body.sandbox #take-how {
+  order: 2;
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+body.sandbox #take-how code {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font: 12px/16px ui-monospace, "SF Mono", "IBM Plex Mono", Menlo, Consolas, monospace;
+  color: var(--text-primary);
+  background: var(--surface-sunken);
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
 }

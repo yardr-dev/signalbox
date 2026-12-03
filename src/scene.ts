@@ -14,9 +14,11 @@ import {
   faulted,
   HEADSHUNT,
   left,
+  nameAt,
   PEER_RAIL_Z,
   people,
   PLATFORM_LENGTH,
+  PLATFORM_WIDTH,
   SHED_WIDTH,
   SIDING_Z,
   stationName,
@@ -63,8 +65,7 @@ import type { Allowance, Bead, Provider, Quota } from "./yard";
 
 // Heights, and the few sizes layout.ts has no say in.
 export const GROUND_Y = -0.3;
-const PLATFORM_HEIGHT = 0.45;
-const PLATFORM_WIDTH = 1.4;
+export const PLATFORM_HEIGHT = 0.45;
 // A sign is this far from its building's middle, away from the track.
 const SIGN_Z = 1.3;
 // A source station's sign stands this far along its line past its neighbour's,
@@ -650,10 +651,8 @@ export function draw(l: Layout, kit: Kit, theme?: Theme, logo?: THREE.Texture): 
 
   for (const p of l.platforms) {
     root.add(block(p.terminal ? "terminal" : "platform", PLATFORM_LENGTH, PLATFORM_HEIGHT, PLATFORM_WIDTH, p.at.x, 0, p.at.z));
-    // On the platform's edge away from its track, at its right end: in the
-    // middle it would cover the wagons behind it, further left the sheds' names.
-    const edge = p.at.z + (p.siding ? -1 : 1) * (PLATFORM_WIDTH / 2);
-    root.add(label(p.stage, p.siding ? "stage siding" : "stage", p.at.x + 3.2, 0, edge));
+    const name = nameAt(p);
+    root.add(label(p.stage, p.siding ? "stage siding" : "stage", name.x, 0, name.z));
     if (p.signal) root.add(signal(p.at.x + PLATFORM_LENGTH / 2 - 0.4, p.at.z));
   }
 
@@ -934,13 +933,13 @@ export class Stock {
     this.layout = l;
     this.snow = snow === undefined ? undefined : new Snow(snow);
     if (this.snow) this.root.add(this.snow.root);
-    // The wire, lit: over the slate one, and seen only after a hook.
-    const wire = l.wire;
+    // The wire, lit: over the slate one, and seen only after a hook. One
+    // unit long: show stretches it to the layout's wire, which grows with the
+    // yard.
     this.lit = new THREE.Mesh(
-      new THREE.BoxGeometry(wire.length, 0.14, 0.14),
+      new THREE.BoxGeometry(1, 0.14, 0.14),
       new THREE.MeshBasicMaterial({ color: lamp.clear, transparent: true, opacity: 0 }),
     );
-    this.lit.position.set(wire.at.x + wire.length / 2, POLE_HEIGHT - 0.17, wire.at.z);
     this.lit.visible = false;
     this.root.add(this.counts, this.posts, this.fumes, this.lit);
     this.show(l, { tween: false });
@@ -948,6 +947,10 @@ export class Stock {
 
   show(l: Layout, how: Show) {
     this.layout = l;
+    // The lit wire is as long as the slate one draw laid from this layout.
+    const wire = l.wire;
+    this.lit.scale.x = wire.length;
+    this.lit.position.set(wire.at.x + wire.length / 2, POLE_HEIGHT - 0.17, wire.at.z);
     // Nothing is on its way any more: every move is at its end.
     if (!how.tween) this.tick(Infinity);
     this.roster(l);

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import window from "../public/events.json";
 import snapshot from "../public/yard.json";
+import { rows } from "../src/board";
+import { brief } from "../src/card";
 import { atWork, layout, people } from "../src/layout";
 import { Player } from "../src/player";
 import { calls, FAULTS, line, opening, outgrown, SHOWN, state, step, STRUCTURE, trains, world, type Log, type State, type YardEvent } from "../src/replay";
@@ -99,9 +101,30 @@ describe("the reducer", () => {
     expect(crews(run([event("advanced", "sextant-a", { from: "new", to: "review" })], claimed))).toEqual([]);
   });
 
-  test("a start with no claim before it sets a figure to work too", () => {
+  test("a start with no claim before it sets a figure to work too, unless a manual group holds it", () => {
     const owned = { beads: [bead("sextant-a", { group: "wharf-builders" })], sessions: {}, edges: [], works: {} };
     expect(at(run([event("started", "sextant-a", { session: "s1" })], owned), "sextant-a")!.working).toBe(true);
+    // A manual group's claim is a person's turn: its start leaves it not working.
+    const asked = { ...owned, beads: [bead("sextant-a", { stage: "decide", group: "decisions" })] };
+    expect(at(run([event("started", "sextant-a", { session: "s1" })], asked), "sextant-a")).toMatchObject({ working: false, group: "decisions" });
+  });
+
+  // yardr says a bead a manual group holds is not worked (internal/web/beads.go
+  // working()), and its card says "no session". The board reads the replay's
+  // state, so the replay says the same: the claim stands with the queued.
+  test("a manual group's claim is not working: the board lists it with the queued, as its card says; a herdr group's is, and first", () => {
+    const older = bead("sextant-o", { stage: "review", created_at: "2098-01-01T00:00:00Z" });
+    for (const [group, stage, working, order, session] of [
+      ["decisions", "decide", false, ["sextant-o", "sextant-a"], "decisions · no session"],
+      ["wharf-builders", "new", true, ["sextant-a", "sextant-o"], "wharf-builders · session at work"],
+    ] as const) {
+      const waiting: Yard = { ...one, beads: [older, bead("sextant-a", { stage })] };
+      const day: Log = { ...cast, events: [event("claimed", "sextant-a", { group, session: "s1" }), event("started", "sextant-a", { session: "s1" })] };
+      const s = state(waiting, day);
+      expect(at(s, "sextant-a"), group).toMatchObject({ working, group });
+      expect(rows(waiting, s.beads).map((r) => r.bead.id), group).toEqual(order);
+      expect(Object.fromEntries(brief(at(s, "sextant-a")!, (iso) => iso, "").facts).group, group).toBe(session);
+    }
   });
 
   test("the end of an older session leaves the one at work alone", () => {
@@ -206,6 +229,10 @@ describe("the faults of the reducer", () => {
     const stalled = run([event("session_stalled", "sextant-a", { session: "s1" })], claimed);
     expect(run([event("session_unblocked", "sextant-a", { session: "s1" })], stalled)).toBe(stalled);
     expect(run([event("session_unblocked", "sextant-a", { session: "s1" })])).toBe(start);
+    // A manual group's claim is never at work, answered or not.
+    const asked = run([event("claimed", "sextant-a", { group: "decisions", session: "s1" }), event("session_blocked", "sextant-a", { session: "s1" }), event("session_unblocked", "sextant-a", { session: "s1" })]);
+    expect(at(asked, "sextant-a")).toMatchObject({ working: false, group: "decisions" });
+    expect(at(asked, "sextant-a")!.fault).toBeUndefined();
   });
 
   test("an advance with another outcome than done seats the group it left where the wagon arrives", () => {
@@ -297,6 +324,9 @@ describe("the window's start, read off the window", () => {
 
   test("a bead stands where its first advance left, with the crew that advance names", () => {
     expect(at(opening(end, day), "sextant-a")).toMatchObject({ stage: "new", group: "wharf-builders", working: true });
+    // A manual group had it as a person's turn, not worked.
+    const asked: Log = { ...cast, events: [event("advanced", "sextant-a", { from: "decide", to: "review", group: "decisions" })] };
+    expect(at(opening(end, asked), "sextant-a")).toMatchObject({ stage: "decide", group: "decisions", working: false });
   });
 
   test("a bead made in the window is not there yet; one nothing happened to is as it is now", () => {

@@ -20,6 +20,7 @@ import {
   PARK_X,
   layout,
   left,
+  nameAt,
   PEER_PITCH,
   PEER_Z,
   people,
@@ -28,6 +29,7 @@ import {
   PLACE_X,
   PLACE_Z,
   PLATFORM_LENGTH,
+  PLATFORM_WIDTH,
   PLATFORM_Z,
   satKey,
   positions,
@@ -424,6 +426,19 @@ describe("the mapping", () => {
     expect(at("new").signal).toBe(false);
   });
 
+  test("a platform's name stands at its right end, on the edge away from its track: a siding's on the far side", () => {
+    const at = (stage: string) => l.platforms.find((p) => p.key === `wharf/default/${stage}`)!;
+    for (const stage of ["new", "review", "decide"]) {
+      const p = at(stage);
+      const name = nameAt(p);
+      const away = p.siding ? -1 : 1;
+      // Over the slab's length, right of its middle and not at its end, where the scene has always put it; on its edge, not across it.
+      expect(name.x - p.at.x).toBeCloseTo(3.2);
+      expect(name.x - p.at.x).toBeLessThan(PLATFORM_LENGTH / 2);
+      expect(name.z - p.at.z).toBeCloseTo(away * (PLATFORM_WIDTH / 2));
+    }
+  });
+
   test("a building for every group flow show names at a stage, of the group's kind", () => {
     for (const { depot, flows } of yard.flows) {
       for (const flow of flows) {
@@ -646,9 +661,13 @@ describe("the mapping", () => {
     grown.beads.push(bead("sextant-land", { depot: "sextant", stage: "approved", group: "sextant-assembly", working: true }));
     const g = layout(grown);
     expect(g.work.filter((w) => w.key === "wharf-read" || w.key === "sextant-land")).toEqual([]);
-    // backlog and decisions are manual, limit 50, with beads marked working.
-    expect(yard.beads.some((b) => b.stage === "backlog" && b.working === true)).toBe(true);
-    expect(l.work.filter((w) => w.platform.endsWith("/backlog") || w.platform.endsWith("/decide"))).toEqual([]);
+    // backlog and decisions are manual, limit 50. The demo does not mark their
+    // beads working, as yardr does not; a yard that does draws no figure for
+    // them either.
+    const marked = copy();
+    marked.beads = marked.beads.map((b) => (b.group === "backlog" || b.group === "decisions" ? { ...b, working: true } : b));
+    expect(marked.beads.some((b) => b.stage === "backlog" && b.working === true)).toBe(true);
+    expect(layout(marked).work.filter((w) => w.platform.endsWith("/backlog") || w.platform.endsWith("/decide"))).toEqual([]);
   });
 
   test("a session takes a slot ahead of an older bead that has none", () => {

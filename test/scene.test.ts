@@ -4,8 +4,10 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import snapshot from "../public/yard.json";
+import { DESCRIPTION, pageAlias, play, type Description } from "../src/demo";
+import { addStage } from "../src/edit";
 import { banded, CHIMNEY, COLOUR, coloured, accented, flat, HAT, loadKit, SILO_HEIGHT, TINT, toned, type Kit, type Part } from "../src/kit";
-import { HEADSHUNT, layout, people, PLACE_X, RETURN_Z, SHED_WIDTH, SIDING_Z, type Gate, type Shed } from "../src/layout";
+import { HEADSHUNT, layout, people, PLACE_X, RETURN_Z, SHED_WIDTH, SIDING_Z, type Gate, type Layout, type Shed } from "../src/layout";
 import { curve, GOODS_END, goodsSeconds, measure, PUFF_SECONDS, PUFFS, RUN_OUT, turnout, TWEEN_MIN, WALK_MAX } from "../src/motion";
 import { accents, building, dress, engine, fault as tint, hat, iron, lamp, liveried, livery, paint, palette, SHADE, shade, smoke, stand, steam, tinted, weathering, type Accent, type Tone } from "../src/palette";
 import { BACKLOG, COUPLING } from "../src/shunt";
@@ -2222,6 +2224,42 @@ describe("the works of the stock", () => {
     expect(house(shed(landed))).toBe("sextant-assembly\nexec · limit 1\nlast run landed");
     expect(house(shed(failed))).toBe("sextant-assembly\nexec · limit 1\nlast gate failed");
     expect(house(shed({ runs: [{ bead: "sextant-a" }] }))).toBe("sextant-assembly\nexec · limit 1\nruns the gate on sextant-a");
+  });
+});
+
+describe("the telegraph wire of the stock", () => {
+  test("a hook lights the whole wire of the layout shown, as the yard grows and shrinks", () => {
+    // The demo's yard at the end of its day, and again with a stage added to
+    // its widest track, as a visitor to the sandbox adds one: the boards
+    // grow, and the wire over them with them.
+    const yardOf = (description: Description) => {
+      const played = play(description, pageAlias);
+      return layout(played.yard, played.layout);
+    };
+    const first = yardOf(DESCRIPTION);
+    const next = yardOf(addStage(DESCRIPTION, { depot: "wharf", flow: "wharf.train", after: "open", before: "review", kind: "script", name: "scan" }));
+    expect(next.wire.length).toBeGreaterThan(first.wire.length);
+
+    const stock = new Stock(first, kit);
+    // What a hook shows: the one thing in the stock that is hidden until a
+    // flash brings it out.
+    const hidden = new Set(stock.root.children.filter((o) => !o.visible));
+    stock.flash();
+    const lit = stock.root.children.find((o) => hidden.has(o) && o.visible)!;
+    // The stock is shown a layout, a hook comes in, and the lit wire lies as
+    // long as the layout's wire, from its first pole.
+    const lights = (l: Layout) => {
+      stock.show(l, { tween: false });
+      stock.flash();
+      const box = new THREE.Box3().setFromObject(lit);
+      expect(box.max.x - box.min.x).toBeCloseTo(l.wire.length, 6);
+      expect((box.min.x + box.max.x) / 2).toBeCloseTo(l.wire.at.x + l.wire.length / 2, 6);
+      expect((box.min.z + box.max.z) / 2).toBeCloseTo(l.wire.at.z, 6);
+    };
+    lights(first);
+    lights(next);
+    // A smaller yard has a shorter wire again.
+    lights(first);
   });
 });
 
