@@ -191,6 +191,9 @@ body.replay #note {
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
+  /* A row wider than the window scrolls, at any width (see the controls' rule
+     below). */
+  overflow-x: auto;
   background: var(--pill);
 }
 
@@ -258,18 +261,16 @@ body.replay #note {
   text-overflow: ellipsis;
 }
 
-/* At phone width the bar's controls would run past the edge: they scroll
-   within the bar instead, so every button stays in reach. */
-@media (max-width: 640px) {
-  #bar {
-    overflow-x: auto;
-  }
-
-  #bar button,
-  #demo,
-  #clock {
-    flex: none;
-  }
+/* The bar scrolls sideways at whatever width its row runs past the edge, so
+   that every button and the clock stay in reach: at phone width, and in a
+   window up to about 730px wide, or 770px with the 48px buttons of a touch
+   screen (below), where the whole row does not fit. A button, the label and
+   the clock keep their width. The line of the last event and the scrubber give
+   way first, and what is still too wide scrolls. */
+#bar button,
+#demo,
+#clock {
+  flex: none;
 }
 
 /* One bead, at the right: above the yard, clear of the player's bar. */
@@ -951,10 +952,11 @@ body.sandbox {
   }
 
   /* The sandbox's first row at phone width, Play, the label and the speeds,
-     needs 386px with its items 8px apart (a step of the design system's
+     needs 386.1px with its items 8px apart (a step of the design system's
      spacing, as the speeds are) and 390px with them 10px apart: on a phone 390px
      wide the speeds would stand in a row of their own, and the bar be three rows
-     tall. Narrower than 386px it is three rows all the same. */
+     tall. Up to 385px wide the label leaves that row for the second (the last
+     rule of this sheet). */
   body.sandbox #bar {
     gap: 8px;
   }
@@ -991,8 +993,8 @@ body.sandbox #yard {
    Only the line of the last event and the scrubber give way. The label used to
    shrink with the event line, which asks for a third of the row, until it
    wrapped onto two or three lines and the bar grew over the note. It now keeps
-   its width on one line, and a button and the clock with it, as at phone width
-   on the main page (above). The event line and scrubber share what is left; the
+   its width on one line, and a button and the clock with it, as on the main
+   page (above). The event line and scrubber share what is left; the
    scrubber keeps its 80px, and the line shrinks to nothing before anything else
    does, with its ellipsis. */
 body.sandbox #bar button,
@@ -1024,14 +1026,14 @@ body.sandbox #event {
    which leaves the scrubber and the clock off the edge with nothing to say
    they are there, and on this page scrubbing the day is the point. So the bar
    wraps: at 390px Play, the label and the speeds fit in the first row, with
-   the scrubber and clock below; at narrower widths the controls can take
-   another row. For the first row to fit in 390px the label stops at "Made up"
-   (the rule above), and the line of the last event, which would take a third of
-   the second row, is left out. The scrubber is at least half the bar, so from
-   444px up it does not squeeze in beside the speeds and leave the clock alone
-   below. The bar is then taller than the 54px that body.replay leaves for one
-   row. The page stands the note above the bar by its own height, at any width
-   (size in src/sandbox.ts). */
+   the scrubber and clock below, and up to 386px the label moves to the second
+   row (the rule below). For the first row to fit in 390px the label stops at
+   "Made up" (the rule above), and the line of the last event, which would take
+   a third of the second row, is left out. The scrubber is at least half the
+   bar, so from 444px up it does not squeeze in beside the speeds and leave the
+   clock alone below. The bar is then taller than the 54px that body.replay
+   leaves for one row. The page stands the note above the bar by its own
+   height, at any width (size in src/sandbox.ts). */
 @media (max-width: 640px) {
   body.sandbox #bar {
     flex-wrap: wrap;
@@ -1044,5 +1046,27 @@ body.sandbox #event {
 
   body.sandbox #scrub {
     min-width: 50%;
+  }
+}
+
+/* Up to 385px wide the bar is kept to two rows. With 48px buttons (above) the
+   first row, Play 56.2px, the label 71, the speeds 218.9, two gaps of 8 and 24
+   of padding, needs 386.1px. Without this rule, at 385px the speeds stand in
+   a row of their own and the bar is three rows, 150px tall. Here Play and the
+   speeds keep the first row (283px, where a bar 320px wide has 296), and
+   the label, the scrubber and the clock follow in the second. The label moves
+   and does not go, because it is what says the yard is made up. The scrubber
+   is not half the bar here. At 360px that is 168px, and with the label, the
+   clock and two gaps it would need 353px of a row of 336. It keeps its least
+   width, 80px, and takes what is left, about 150px at 360px. */
+@media (max-width: 385px) {
+  body.sandbox #demo,
+  body.sandbox #scrub,
+  body.sandbox #clock {
+    order: 1;
+  }
+
+  body.sandbox #scrub {
+    min-width: 80px;
   }
 }

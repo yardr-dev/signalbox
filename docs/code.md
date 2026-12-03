@@ -202,8 +202,9 @@
   fit beside the rest. At 640 px or less the bar wraps so its controls stay on
   screen. At 390 px, Play, the
   label and the speeds share the top row, with the scrubber and the clock
-  below; at narrower widths the controls can use another row, and the line of
-  the last event is left out. The page stands the note above the bar by the
+  below, and the line of the last event is left out. At 385 px or less the
+  label moves to the second row, beside the scrubber and the clock, so the bar
+  stays two rows down to 320 px. The page stands the note above the bar by the
   bar's height, at any width.
   It opens playing. A plus stands on every gap of the track all the
   time, held up on a stem above the rail so that it lies over no platform or

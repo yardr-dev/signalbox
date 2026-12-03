@@ -2,7 +2,8 @@
 // layout to measure here, and what the bar does at a width was measured in
 // headless Chrome. What these pin is the numbers its rules are made of, and how
 // they stand to each other: the 48px of a touch screen, the 56px that keeps Play
-// as wide as Pause, the width up to which the sandbox's label is the short one.
+// as wide as Pause, the width up to which the sandbox's label is the short one,
+// the one up to which it moves to the second row, and that the bar scrolls.
 // A change that moves one of them has to move the others, and says so here.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
@@ -95,5 +96,41 @@ describe("the player bar's style rules", () => {
     expect(tail?.decls.display).toBe("none");
     expect(under(tail?.media ?? "")).toBe(720);
     expect(under(wraps?.media ?? "")).toBeLessThan(under(tail?.media ?? ""));
+  });
+
+  test("up to 385px the sandbox's label goes to the second row with the scrubber and the clock, and the scrubber is not half the bar", () => {
+    // Play, the label and the speeds need 386.1px with 48px buttons (Play 56.2, the
+    // label 71, the speeds 218.9, two gaps of 8, 24 of padding), so without this
+    // rule at 385px the speeds take a row of their own and the bar is three rows,
+    // 150px. Play and the speeds have no order; the three that have one follow them.
+    const moves = all.find((r) => r.selectors.includes("body.sandbox #demo") && "order" in r.decls);
+    expect(under(moves?.media ?? "")).toBe(385);
+    for (const selector of ["body.sandbox #demo", "body.sandbox #scrub", "body.sandbox #clock"]) {
+      expect(declared(selector, moves?.media), selector).toMatchObject({ order: "1" });
+    }
+    // The 640px rule gives the scrubber half the bar, which at 360px leaves the
+    // clock no room in the second row. This rule takes it back to the scrubber's own
+    // least, and has to come after that one, at the same weight, to win.
+    const half = all.find((r) => r.selectors.includes("body.sandbox #scrub") && r.decls["min-width"] === "50%");
+    expect(declared("#scrub")).toMatchObject({ "min-width": "80px" });
+    expect(declared("body.sandbox #scrub", moves?.media)).toMatchObject({ "min-width": "80px" });
+    expect(under(half?.media ?? "")).toBeGreaterThan(under(moves?.media ?? ""));
+    expect(all.indexOf(moves) > all.indexOf(half)).toBe(true);
+    // At 390px the label stays in the first row: the 8px gap was sized for it.
+    expect(under(moves?.media ?? "")).toBeLessThan(390);
+  });
+
+  test("the bar scrolls at whatever width its row runs past the edge, and the sandbox's wrap at 640px and under outranks that", () => {
+    // The main page's bar scrolled at 640px and under only. From 641px to the 730px
+    // its row needs, or the 770px on a touch screen, the clock was cut at the edge
+    // with nothing to scroll.
+    expect(declared("#bar")).toMatchObject({ "overflow-x": "auto" });
+    for (const selector of ["#bar button", "#demo", "#clock"]) {
+      expect(declared(selector), selector).toMatchObject({ flex: "none" });
+    }
+    // The sandbox wraps at phone width and does not scroll there: its rule is the heavier.
+    const wraps = all.find((r) => r.selectors.includes("body.sandbox #bar") && r.decls["flex-wrap"] === "wrap");
+    expect(wraps?.decls["overflow-x"]).toBe("visible");
+    expect(outranks("body.sandbox #bar", "#bar")).toBe(true);
   });
 });
