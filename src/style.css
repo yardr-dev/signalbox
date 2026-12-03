@@ -1186,3 +1186,73 @@ body.sandbox #event {
     min-width: 80px;
   }
 }
+
+/* The line to take (sandbox.html): a row of the sandbox's bar of its own, from
+   the first stage added to the track, under the player's. While it shows the bar
+   wraps at any width, and the row takes a line to itself; the player's row fits
+   one line above 640px (the rules above), and up to it the bar wraps already. The
+   row comes last, after the three that move to the second row at 385px. The
+   button is the bar's own, so a phone or a touch screen makes it 48px, and filled
+   rust as the form's primary is. The two lines it shows after it is pressed are
+   mono, in a chip, and text a tap selects whole, for copying; on a phone they
+   wrap, and a word too long for the row breaks where it must. */
+body.sandbox #bar:has(> #take:not([hidden])) {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+body.sandbox #take {
+  order: 2;
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+body.sandbox #take[hidden],
+body.sandbox #take-how[hidden] {
+  display: none;
+}
+
+body.sandbox #bar #take-go {
+  border-color: transparent;
+  color: var(--text-on-accent);
+  background: var(--button-primary);
+}
+
+body.sandbox #bar #take-go:hover {
+  background: var(--button-primary-hover);
+}
+
+body.sandbox #bar #take-go:active {
+  background: var(--button-primary-pressed);
+}
+
+body.sandbox #bar #take-go:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+body.sandbox #take-how {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+body.sandbox #take-how code {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font: 12px/16px ui-monospace, "SF Mono", "IBM Plex Mono", Menlo, Consolas, monospace;
+  color: var(--text-primary);
+  background: var(--surface-sunken);
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}

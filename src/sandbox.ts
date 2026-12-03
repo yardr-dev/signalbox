@@ -9,7 +9,10 @@
 // back: it gives the stage an outcome that goes to an earlier stage, which a
 // third of the wagons that reach the stage take, and takes off those the stage
 // has. The yard is made up and nothing is saved: the description is held in the
-// page, and a reload gives the bare track again.
+// page, and a reload gives the bare track again. What a visitor can take away is
+// the track: from the first stage added, the bar has a button that saves it as a
+// yardr line (src/line.ts) in a tar file (src/tar.ts), and shows the two lines
+// that unpack it and check it.
 //
 // The camera, the pan and zoom and the sun are view.ts's, which main.ts looks
 // through as well; the page takes nothing else of main.ts: no card, no board,
@@ -22,10 +25,12 @@ import { pageAlias, play, START, type Description } from "./demo";
 import { added, addLink, addStage, between, earlier, gaps, linksOf, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, type Gap, type Kind, type Link, type Mark } from "./edit";
 import { loadKit } from "./kit";
 import { layout, nameAt, SHED_Z, type Platform, type Point } from "./layout";
+import { lineOf } from "./line";
 import { palette } from "./palette";
 import { Player, SPEEDS } from "./player";
 import { line, trains, type State } from "./replay";
 import { draw, PLATFORM_HEIGHT, refuel, Stock, type Show } from "./scene";
+import { tar } from "./tar";
 import { dressPage, PIXEL_RATIO, SLOP, View, type Spot } from "./view";
 import "./style.css";
 import type { Yard } from "./yard";
@@ -39,6 +44,11 @@ const speeds = document.getElementById("speeds")!;
 const scrub = document.getElementById("scrub") as HTMLInputElement;
 const clock = document.getElementById("clock")!;
 const current = document.getElementById("event")!;
+// The line to take: its row of the bar, the button, and the two lines that unpack
+// the file and check it.
+const take = document.getElementById("take")!;
+const takeGo = document.getElementById("take-go")!;
+const takeHow = document.getElementById("take-how")!;
 const form = document.getElementById("add") as HTMLFormElement;
 const title = document.getElementById("add-title")!;
 const where = document.getElementById("add-where")!;
@@ -143,7 +153,9 @@ async function start() {
 
   // A plus on every gap of the track, the platforms that were added, and which
   // of them is lit: the one the pointer is over, or the one the form is open
-  // for. The track says what to do for as long as nothing is added to it.
+  // for. The track says what to do for as long as nothing is added to it, and the
+  // bar has the line to take for as long as something is, with the lines that
+  // unpack it once it was taken.
   let pluses: Plus[] = [];
   let stages: Platform[] = [];
   let lit: Target | undefined;
@@ -153,6 +165,8 @@ async function start() {
     for (const { object } of pluses) picture.root.add(object);
     lit = undefined;
     host.style.cursor = "";
+    take.hidden = stages.length === 0;
+    if (take.hidden) takeHow.hidden = true;
   };
   mark();
 
@@ -451,6 +465,37 @@ async function start() {
   });
   scrub.addEventListener("input", () => seek(player.from + Number(scrub.value)));
 
+  // Take this line: the track as it stands, as a line in a tar file that the
+  // browser saves, and the bar's two lines that unpack it and check it. The bar is
+  // taller by those, so the note and the form stand clear of it anew, as for a
+  // window that was resized. A name too long for a tar header is the one way a
+  // track is no archive: the note says so, where the page says what it is, and
+  // nothing is saved. The next edit or press puts the note's own words back.
+  takeGo.addEventListener("click", () => {
+    say();
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = tar(lineOf(description), Math.floor(Date.now() / 1000));
+    } catch (err) {
+      if (!(err instanceof RangeError)) throw err;
+      note.textContent = "The line cannot be taken: a stage's name is too long for a tar file";
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/x-tar" }));
+    const save = document.createElement("a");
+    save.href = url;
+    save.download = "sandbox.tar";
+    document.body.append(save);
+    save.click();
+    save.remove();
+    // The save has its own copy of the bytes by then.
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    takeHow.hidden = false;
+    size();
+    arrange();
+    stale = true;
+  });
+
   // The day played again from what the visitor made: the yard is drawn anew
   // where its structure changed, as the main page does for a yard that grew,
   // and the replay starts from the window's start, playing. The track is longer
@@ -459,6 +504,7 @@ async function start() {
   // in view, on a phone too: the key of one of the new track.
   const change = (next: Description, at: string) => {
     description = next;
+    say();
     ({ yard, log, layout: slots, quota } = play(description, pageAlias));
     // A label is an element of the page: it goes with its object.
     picture.root.traverse((o) => {

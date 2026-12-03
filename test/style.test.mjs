@@ -6,7 +6,8 @@
 // the short one, the one up to which it moves to the second row, and that the bar
 // scrolls; and for the card, the size of its controls and the order of the rules
 // that show and hide its parts. A change that moves one of them has to move the
-// others, and says so here.
+// others, and says so here. The line to take (sandbox.html) has rules of its own,
+// pinned the same way after the card's.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
@@ -161,5 +162,46 @@ describe("the sandbox card's style rules", () => {
       for (const rule of shows) expect(all.indexOf(rule) < all.indexOf(hides), selector).toBe(true);
       expect(outranks(selector, "#add [hidden]"), selector).toBe(false);
     }
+  });
+});
+
+describe("the sandbox's line to take", () => {
+  test("its row has a line of the bar to itself, last, and the bar wraps for it at any width", () => {
+    // Above 640px the bar is one row that scrolls where it must. While the row
+    // shows, the bar wraps instead, so the rule is for the bar that has the row, and
+    // it outranks the bar's own overflow.
+    const shown = "body.sandbox #bar:has(> #take:not([hidden]))";
+    expect(declared(shown)).toMatchObject({ "flex-wrap": "wrap", "overflow-x": "visible" });
+    expect(outranks(shown, "#bar")).toBe(true);
+    // The row takes the whole of a line, and comes after the three that move to the
+    // second row up to 385px, which have order 1.
+    expect(declared("body.sandbox #take")).toMatchObject({ flex: "1 1 100%", order: "2" });
+    const moves = all.find((r) => r.selectors.includes("body.sandbox #demo") && "order" in r.decls);
+    expect(Number(moves?.decls.order)).toBeLessThan(2);
+  });
+
+  test("the attribute hides the row and the lines, though each is a flex box: its rule outranks the display", () => {
+    for (const shown of ["body.sandbox #take", "body.sandbox #take-how"]) {
+      expect(declared(shown), shown).toMatchObject({ display: "flex" });
+      expect(declared(`${shown}[hidden]`), shown).toMatchObject({ display: "none" });
+      expect(outranks(`${shown}[hidden]`, shown), shown).toBe(true);
+    }
+  });
+
+  test("the button is the bar's own, so that a phone or a touch screen makes it 48px, and it is filled as the form's primary is", () => {
+    const own = declared("body.sandbox #bar #take-go");
+    expect(own).not.toHaveProperty("height");
+    expect(own).not.toHaveProperty("min-height");
+    expect(declared("#bar button", TOUCH)).toMatchObject({ "min-height": "48px" });
+    // It wins over the bar's outlined button, and is the colour of the form's primary.
+    expect(outranks("body.sandbox #bar #take-go", "#bar button")).toBe(true);
+    expect(own).toMatchObject({ background: "var(--button-primary)", color: "var(--text-on-accent)" });
+    expect(own.background).toBe(declared("#add button.primary").background);
+  });
+
+  test("the two lines are mono, select whole at a tap, and wrap where they must", () => {
+    const code = declared("body.sandbox #take-how code");
+    expect(code).toMatchObject({ "user-select": "all", "-webkit-user-select": "all", "overflow-wrap": "anywhere", "max-width": "100%" });
+    expect(code.font).toContain("monospace");
   });
 });

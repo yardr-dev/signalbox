@@ -24,7 +24,7 @@ Developed in a yardr yard; `.yardr/` holds its flow, roles and merge gate.
     npm run build      # the page as static files in dist/, for any static server
     npm run live       # the page following the yard this machine runs
     npm run check      # types
-    npm test           # the tests of the layout, the replay, the motion, the shunters, the scene, the demo, the edits to it, the serve script and the release script
+    npm test           # the tests of the layout, the replay, the motion, the shunters, the scene, the demo, the edits to it, the line a visitor takes from it, the serve script and the release script
     npm run release -- v1.2.3   # the release archive of that tag, in release/
 
 The page replays a day of one yard from its event log, and follows a yard as
@@ -41,8 +41,11 @@ from it: choose an earlier stage and name the outcome, and about a third of the
 wagons that reach the stage take it, run back on the return line and go through
 the stages again. The card lists the ways back a stage has, each with Remove.
 The day plays again on the changed track. The two ends of the track stay as
-they are. It works with a finger as well as a mouse. Nothing is saved; a reload
-gives the bare track back.
+they are. Once you have added a stage, the bar has a "Take this line" button.
+It saves the track as a yardr line, `sandbox.tar`, and shows the two commands
+that unpack it and check it. `yardr line apply` installs it. It works with a
+finger as well as a mouse. Nothing is saved; a reload gives the bare track
+back.
 
 ## Following a yard as it runs
 
@@ -95,6 +98,7 @@ page, [docs/code.md](docs/code.md) each of these files at length.
 - `src/main.ts`: the page: labels, the card, the bar, the board.
 - `src/demo.ts`: the demo's yard, described, and the bare yard the sandbox opens on, and a day played from either; no node in it, so the sandbox plays it in the browser.
 - `src/edit.ts`: adds, renames or takes off a stage of a track of such a description, and says which gap or platform a place on the ground is on, and which plus or platform a press on the page is on, pure.
+- `src/line.ts`, `src/tar.ts`: make the sandbox's track into a yardr line, and pack it as a tar file for the page to give away, pure.
 - `sandbox.html`, `src/sandbox.ts`: the sandbox page: a bare track, and the stages a visitor adds to it.
 - `test/`: the tests, one file for each of these it tests.
 

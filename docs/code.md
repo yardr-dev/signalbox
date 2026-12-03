@@ -95,6 +95,34 @@
   platforms. `pressed` says which mark a press on the page is on, a gap's
   plus or a platform's: a square of 48 CSS px round the mark, whatever the
   zoom, and the nearer middle where two squares meet.
+- `src/line.ts`, pure, makes the track a visitor built into a yardr line, as
+  `yardr docs lines` describes one. `lineOf(description)` reads the
+  description's one depot and its flow `default`, and returns a map of paths to
+  text for a line named `sandbox`, of `kind: git`. Its `pack.yaml` lists the
+  stages, each with the group that works it and a stage file. No group works
+  the stage a bead comes in at, so the line gives it `waiting`, a group of
+  people. A stage a person works leaves by a manual move to each stage it
+  leads to. A stage an agent or a script works reports `done`, to the first
+  stage it leads to, and each way back the visitor gave it under the name they
+  chose. A stage it leads to that no outcome names is a manual move. So is the
+  stage a way back named `done` leads to, because a key twice is no line. The
+  stage that ends the track is `{ end: true }` with no file, which yardr
+  refuses there. A group is `people: true`, `agent: roles/<group>.md` or
+  `run: scripts/<group>.sh`, the last two with the limit the sandbox gave it.
+  The stage files, roles and scripts are placeholders for a person to fill, a
+  few lines each. The file of a stage a person works ends with the `## Ask`
+  that puts a bead in front of its people, and a script is `#!/bin/sh`, a
+  comment and `exit 0`. A name YAML would read as a boolean is quoted. The
+  file is `pack.yaml`, the name yardr reads. `lineOf` refuses, with a reason, a
+  yard that is not one depot with a flow `default`, and a stage whose group
+  the yard lacks.
+- `src/tar.ts`, pure, packs such a map as a ustar archive, which a browser
+  cannot make itself. Each file has a 512-byte header, mode 0644, or 0755 when
+  the file begins `#!`. A path over 100 bytes is split at a slash into the
+  prefix and the name, and a path no header holds is refused. Two empty blocks
+  end the archive. The time in the headers is an argument, so the same files
+  and time give the same bytes. It writes no entries for directories, because
+  tar makes them as it unpacks.
 - `scripts/yard.mjs` asks the view, and runs `aiquokka`, for the snapshot and
   the serve script alike, and `src/project.ts` cuts what they answer down to what the
   page reads: the one place that decides which fields are passed on.
@@ -257,7 +285,18 @@
   closes after it. The track is fitted again, and where all of it would be
   smaller than a wagon can be told apart at, the view holds the platform at
   the change at that zoom instead: the new one, the renamed one, or the one
-  that closed up into the place of a platform taken off. It has no sound, no
+  that closed up into the place of a platform taken off. From the first stage
+  added to the track, the bar has a row under the player's with a "Take this
+  line" button. The button saves `sandbox.tar`, the track as a line
+  (`src/line.ts`, `src/tar.ts`), and then shows the two lines that unpack and
+  check it: `mkdir sandbox && tar -xf sandbox.tar -C sandbox` and
+  `yardr line check ./sandbox --depot <depot>`. A tap selects a line whole, for
+  copying, and on a phone a line wraps. yardr checks a line that has flows
+  against a depot, so the visitor names theirs. The row belongs to the bar, so
+  the note and the form stand above it by the bar's height, as they stand above
+  the player. While the row shows, the bar wraps at any width. The button is
+  the bar's own, 48 px on a phone or a touch screen. The row goes when the
+  track has no stage added again. It has no sound, no
   bead card and no board, and it is day or night as the system says.
   `src/card.ts` builds the card's text, pure: from the yard's answer, or
   from the snapshot's bead alone. `src/board.ts` builds the board's rows,
