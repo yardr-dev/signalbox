@@ -7,11 +7,11 @@ import snapshot from "../public/yard.json";
 import { DESCRIPTION, pageAlias, play, type Description } from "../src/demo";
 import { addStage } from "../src/edit";
 import { banded, CHIMNEY, COLOUR, coloured, accented, flat, HAT, loadKit, SILO_HEIGHT, TINT, toned, type Kit, type Part } from "../src/kit";
-import { HEADSHUNT, layout, people, PLACE_X, RETURN_Z, SHED_WIDTH, SIDING_Z, type Gate, type Layout, type Shed } from "../src/layout";
+import { HEADSHUNT, layout, people, PLACE_X, RETURN_Z, SHED_WIDTH, SIDING_Z, type Board, type Gate, type Layout, type Shed } from "../src/layout";
 import { curve, GOODS_END, goodsSeconds, measure, PUFF_SECONDS, PUFFS, RUN_OUT, station, turnout, TWEEN_MIN, WALK_MAX } from "../src/motion";
 import { accents, building, dress, engine, fault as tint, hat, iron, lamp, liveried, livery, paint, palette, SHADE, shade, smoke, stand, steam, tinted, weathering, type Accent, type Tone } from "../src/palette";
 import { BACKLOG, COUPLING } from "../src/shunt";
-import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, house, Rails, refuel, release, resets, sign, SLEEPER_SPACING, SLEEPER_THICK, Stock, titled, waited, wrong } from "../src/scene";
+import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, Grid, GRID_Y, house, Rails, refuel, release, resets, sign, SLEEPER_SPACING, SLEEPER_THICK, Stock, titled, waited, wrong } from "../src/scene";
 import { SNOW, SNOWFLAKE } from "../src/theme";
 import { stretches } from "../src/pieces";
 import type { Bead, Edge, Provider, Quota, Yard } from "../src/yard";
@@ -2784,5 +2784,97 @@ describe("a picture taken out of the scene", () => {
     old.add(new THREE.Object3D(), new THREE.Group());
     release(old);
     for (const { freed } of [own, shared, stocked, rails]) expect(freed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the grid on the depots' ground", () => {
+  // A board on the grid's own steps: 1.5 apart, so every number here is one a
+  // float32 holds exactly. The lines run from edge to edge of it.
+  const board = (x: number, z: number, width: number, depth: number): Board => ({ key: `${x}/${z}`, depot: "d", at: { x, z }, width, depth });
+  // The segments of the lines, two points each: [x, y, z, x, y, z].
+  const lines = (grid: Grid) => {
+    const at = grid.root.geometry.getAttribute("position");
+    return Array.from({ length: at.count / 2 }, (_, i) => [at.getX(2 * i), at.getY(2 * i), at.getZ(2 * i), at.getX(2 * i + 1), at.getY(2 * i + 1), at.getZ(2 * i + 1)]);
+  };
+  const y = Math.fround(GRID_Y);
+
+  test("a line along z and along x at every step of the grid over a board, edge to edge, a hair over its bed", () => {
+    const grid = new Grid();
+    grid.lay([board(0.5, 0.5, 4, 3)]);
+    expect(lines(grid)).toEqual([
+      [1.5, y, 0.5, 1.5, y, 3.5],
+      [3, y, 0.5, 3, y, 3.5],
+      [4.5, y, 0.5, 4.5, y, 3.5],
+      [0.5, y, 1.5, 4.5, y, 1.5],
+      [0.5, y, 3, 4.5, y, 3],
+    ]);
+    // Over the bed's top, which is the ground's y of 0, and under the rails and the platforms.
+    expect(GRID_Y).toBeGreaterThan(0);
+    expect(GRID_Y).toBeLessThan(0.05);
+  });
+
+  test("every board has its own, and the ground between depots has none", () => {
+    const grid = new Grid();
+    grid.lay([board(0.5, 0.5, 4, 3), board(0.5, 10.5, 3, 3)]);
+    // Five lines over the first board, from z 0.5 to 3.5, and five over the
+    // second, from 10.5 to 13.5: none runs from one board to the other.
+    const rows = lines(grid);
+    expect(rows).toHaveLength(10);
+    expect(rows.slice(0, 5).every(([, , from, , , to]) => from! >= 0.5 && to! <= 3.5)).toBe(true);
+    expect(rows.slice(5).every(([, , from, , , to]) => from! >= 10.5 && to! <= 13.5)).toBe(true);
+  });
+
+  test("a board whose edges are off the grid, as the yard's are: the lines start at the first step inside it and end at the last", () => {
+    const grid = new Grid();
+    // The demo yard's first board: from x -16 to 72 and z 0 to 41.5.
+    grid.lay([board(-16, 0, 88, 41.5)]);
+    const rows = lines(grid);
+    // 59 lines along z, from x -15 (the first step inside) to 72; 28 along x, from z 0 to 40.5.
+    expect(rows).toHaveLength(59 + 28);
+    expect(rows[0]).toEqual([-15, y, 0, -15, y, 41.5]);
+    expect(rows[58]).toEqual([72, y, 0, 72, y, 41.5]);
+    expect(rows[59]).toEqual([-16, y, 0, 72, y, 0]);
+    expect(rows[86]).toEqual([-16, y, 40.5, 72, y, 40.5]);
+  });
+
+  test("it is laid again where a board's size changed, and the lines it had are given back; where none did it stays", () => {
+    const grid = new Grid();
+    const small = [board(0.5, 0.5, 4, 3)];
+    grid.lay(small);
+    const first = grid.root.geometry;
+    const given = vi.fn();
+    first.addEventListener("dispose", given);
+    // The same sizes, another board's key and depot: nothing is made again.
+    grid.lay([{ ...small[0]!, key: "other", depot: "other" }]);
+    expect(grid.root.geometry).toBe(first);
+    expect(given).not.toHaveBeenCalled();
+    // A board a step wider: new lines, and the old ones are given back.
+    grid.lay([board(0.5, 0.5, 5.5, 3)]);
+    expect(grid.root.geometry).not.toBe(first);
+    expect(given).toHaveBeenCalledTimes(1);
+    // Four lines along z, at 1.5, 3, 4.5 and 6, and the two along x as before, now to 6.
+    expect(lines(grid)).toHaveLength(4 + 2);
+    expect(lines(grid).at(4)).toEqual([0.5, y, 1.5, 6, y, 1.5]);
+  });
+
+  test("the lines are the drawings' grid tone, given again when the hour turns: white by night and black by day, hardly there", () => {
+    // test/dusk.test.ts holds the numbers to chrome.css's --grid.
+    const grid = new Grid();
+    const { material } = grid.root;
+    expect(material.transparent).toBe(true);
+    for (const [dark, colour] of [[true, 0xffffff], [false, 0x000000], [true, 0xffffff]] as const) {
+      grid.dress(dark);
+      expect(material.color.getHex()).toBe(colour);
+      expect(material.opacity).toBeGreaterThan(0);
+      expect(material.opacity).toBeLessThan(0.1);
+    }
+  });
+
+  test("it is no part of a picture: draw puts no line in its root, and release would not give one back", () => {
+    let found = 0;
+    draw(layout(yard), kit).root.traverse((o) => {
+      if (o instanceof THREE.Line) found++;
+    });
+    expect(found).toBe(0);
   });
 });

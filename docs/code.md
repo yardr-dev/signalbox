@@ -223,7 +223,8 @@
 - `src/palette.ts`: every colour of the picture (see [Look](look.md)): the tones by day
   and by night, Catppuccin's accents by day and by night, which building
   wears which (`building`), the steam locomotive's livery (`engine`), the colours
-  that mean something of their own, and `paint`, the one flat material of
+  that mean something of their own, the drawings' grid tone for the beds
+  (`gridTone`), and `paint`, the one flat material of
   each. `dress` changes day to night on the paint that is worn.
 - `src/replay.ts`: the yard at a moment of the window, one pure reducer over
   the events: `state(yard, log, n)` is the open beads after the first `n`.
@@ -266,7 +267,13 @@
   mixer of its own: one clip at a time, faded into the next. `release` gives
   back what a picture that is drawn again held on the graphics card, but for
   the geometries the picture that replaces it and the stock still have, which
-  are the kit's. `src/view.ts` is
+  are the kit's. `Grid` is the faint grid on the depots' ground: a line along
+  x and along z at every step of `GRID` (1.5) over each board, one
+  `LineSegments` in the drawings' grid tone (`--grid` in `src/chrome.css`),
+  a hair over the bed and under the rails. Both pages draw it, so it is one
+  piece of code in one tone. It stands in the scene beside the picture and
+  not in it, since `draw` makes the picture's root anew and `release` frees
+  meshes only. `src/view.ts` is
   how a yard is looked at, for both pages: the scene with its ground, the
   light of the sky and the sun with its shadows, the camera that looks down
   at it, orthographic and turned a little off the tracks, the controls that
@@ -274,7 +281,9 @@
   and the bar, and the two numbers the page asks of the GPU. `src/main.ts` is the
   page: labels, the bead under the pointer, the card
   of the bead that was clicked, the arrivals board: the beads in
-  progress and when they are expected, over the yard. Its head, note and bar
+  progress and when they are expected, over the yard. Every depot's bed has
+  the sandbox's grid, shown and not dragged: laid again where the yard's
+  structure changed, and in the tone of the hour. Its head, note and bar
   are the drawings' (`src/head.ts`, `src/chrome.css`). The head runs along the
   top and the canvas starts under it. A narrow page wraps the head onto more
   lines, its four counts too, each count whole, so the page reads its height
@@ -330,10 +339,9 @@
   smaller than a wagon can be told apart at, the view holds the platform at
   the change at that zoom instead: the new one, the renamed one, or the one
   that closed up into the place of a platform taken off. A faint grid lies
-  on every board, at the step platforms snap to (`GRID`, 1.5): one
-  `LineSegments` in the palette's `pale` tone, a hair over the bed and
-  under the rails, laid again where a board grew, and a fifth as strong by
-  night, where that tone lies far from the bed. A press on the slab of a
+  on every board, at the step platforms snap to (`GRID`, 1.5): the `Grid`
+  of `src/scene.ts`, in the drawings' grid tone as the main page's is, laid
+  again where a board grew, and drawn under the rails. A press on the slab of a
   platform of the main line, not on a plus, is a drag of it once the pointer
   is past the slop, 5 px with a mouse and 10 with a finger: the controls stop
   panning, the card closes, and the platform follows the pointer in steps of

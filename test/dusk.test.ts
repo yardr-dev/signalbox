@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { css, dress } from "../src/palette";
+import { Grid } from "../src/scene";
 
 // The head, the note and the bar are the picture's as well as the drawings':
 // chrome.css has their colours, and dusk.css the drawings' own rules. style.css
@@ -64,6 +65,19 @@ test.each(labelHours)("by %s, what is written reads on the ground it is written 
   expect(css("ink")).toBe(hour["--ink-100"]);
   expect(css("pill")).toBe(hour[pill]);
   expect(apart(css("ink"), css("pill"))).toBeGreaterThanOrEqual(4.5);
+});
+
+// scene.ts's Grid keeps a numeric copy of --grid too: the colour and the opacity
+// the drawings stroke their own grid in.
+test.each([
+  ["night", true, "html[data-chrome]"],
+  ["day", false, "html[data-chrome][data-day]"],
+])("by %s, the picture's grid is the drawings' grid: --grid's colour and opacity", (_, dark, rule) => {
+  const [r, g, b, a] = body(rule).match(/--grid: rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\);/)!.slice(1).map(Number) as [number, number, number, number];
+  const grid = new Grid();
+  grid.dress(dark);
+  expect(grid.root.material.color.getHex()).toBe((r << 16) | (g << 8) | b);
+  expect(grid.root.material.opacity).toBe(a);
 });
 
 test.each([

@@ -39,7 +39,7 @@ day as a graph: time to the right, a bead's line through its stages. Both
 play the same replay and follow the same yard, and ask the browser for no 3D
 picture. [docs/look.md](docs/look.md#the-drawings) says how they look.
 
-![The demo yard as a plan of its tracks: a line for each flow, a chip for each bead, two beads waiting on a siding](docs/plan.png)
+![The demo yard as a plan of its tracks: a line for each flow, a chip for each bead, a siding off each line, two beads at work](docs/plan.png)
 
 ![The demo yard's day as a graph: every bead's line through its stages, the clock at four in the afternoon](docs/graph.png)
 

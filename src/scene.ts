@@ -3,6 +3,8 @@
 // a thing is; layout.ts did. draw is what stands still: the structure, the
 // same through a replay. Stock is what moves: wagons, the shunters that move
 // them, figures, counts and the crews' signs, shown again for every state.
+// Grid is the faint lines over the depots' beds, which a page keeps beside the
+// picture.
 
 import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
@@ -22,6 +24,7 @@ import {
   SHED_WIDTH,
   SIDING_Z,
   stationName,
+  type Board,
   type Layout,
   type Person,
   type Point,
@@ -58,8 +61,8 @@ import {
   walkSeconds,
   type Stop,
 } from "./motion";
-import { building, fault, iron, lamp, liveried, paint, smoke, tinted, weathering, type Accent, type Tone } from "./palette";
-import { stretches } from "./pieces";
+import { building, fault, gridTone, iron, lamp, liveried, paint, smoke, tinted, weathering, type Accent, type Tone } from "./palette";
+import { GRID, stretches } from "./pieces";
 import { consist, coord, freight, hauling, keeps, Shunter, shunting, type Haul, type Order, type Plan } from "./shunt";
 import { SNOW, type Theme } from "./theme";
 import type { Allowance, Bead, Provider, Quota } from "./yard";
@@ -681,6 +684,47 @@ export function release(old: THREE.Object3D, ...kept: THREE.Object3D[]) {
     if (o instanceof THREE.InstancedMesh) o.dispose();
     if (!alive.has(o.geometry.uuid)) o.geometry.dispose();
   });
+}
+
+// How far over a board's bed the grid's lines lie: a hair, so that they do not
+// flicker with the bed's top, which is the ground.
+export const GRID_Y = 0.02;
+
+// The grid on the depots' ground: a line along x and along z at every step of
+// the grid (pieces.ts) over each board, which is where a platform can stand and
+// where the sandbox snaps one. Both pages draw it, so it is one piece of code
+// in one tone. It is no part of a picture: draw makes a picture anew whenever
+// the yard changes, and release frees meshes only, so a line in the picture's
+// root would never be given back. The page holds it, and puts its root in the
+// scene beside the picture's. It lies under the rails and the platforms, which
+// stand on the bed.
+export class Grid {
+  readonly root = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ transparent: true }));
+  // The boards' sizes as the lines were laid for them.
+  private laid = "";
+
+  // Laid again only where a board's size changed, which a platform put further
+  // right or down makes it; the lines it had are given back.
+  lay(boards: Board[]) {
+    const now = JSON.stringify(boards.map(({ at, width, depth }) => [at.x, at.z, width, depth]));
+    if (now === this.laid) return;
+    this.laid = now;
+    const lines: number[] = [];
+    for (const { at, width, depth } of boards) {
+      for (let k = Math.ceil(at.x / GRID); k * GRID <= at.x + width; k++) lines.push(k * GRID, GRID_Y, at.z, k * GRID, GRID_Y, at.z + depth);
+      for (let k = Math.ceil(at.z / GRID); k * GRID <= at.z + depth; k++) lines.push(at.x, GRID_Y, k * GRID, at.x + width, GRID_Y, k * GRID);
+    }
+    this.root.geometry.dispose();
+    this.root.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(lines, 3));
+  }
+
+  // The drawings' grid tone, the `--grid` of src/chrome.css (palette.ts has
+  // it as `gridTone`): hardly there. Given again when day turns to night.
+  dress(dark: boolean) {
+    const { colour, opacity } = gridTone[dark ? "night" : "day"];
+    this.root.material.color.setHex(colour);
+    this.root.material.opacity = opacity;
+  }
 }
 
 export function draw(l: Layout, kit: Kit, theme?: Theme, logo?: THREE.Texture): Picture {

@@ -3,14 +3,14 @@
 The ground and the labels are the drawings' own (see [The
 drawings](#the-drawings)): yardr's dusk greys by night, and by day the paper
 tones signalbox made from them. A ground with nothing behind it, the depots
-as beds a step off it (lighter by night, darker by day), a track as a grey
-ribbon, thin labels in the drawings' ink on pills, one sun and one soft
-shadow. On that stand the kit's own models, in the texture the packs paint
-them from: their iron, white, glass and dark as they came. What rolls keeps
-the kit's colours too, but the steam locomotive. On a building, where a pack
-had painted a face in a colour, one of Catppuccin's accents
-(https://github.com/catppuccin/palette) goes instead, and on the steam
-locomotive footplate's navy and brass.
+as beds a step off it (lighter by night, darker by day) with a faint grid on
+each, a track as a grey ribbon, thin labels in the drawings' ink on pills,
+one sun and one soft shadow. On that stand the kit's own models, in the
+texture the packs paint them from: their iron, white, glass and dark as they
+came. What rolls keeps the kit's colours too, but the steam locomotive. On a
+building, where a pack had painted a face in a colour, one of Catppuccin's
+accents (https://github.com/catppuccin/palette) goes instead, and on the
+steam locomotive footplate's navy and brass.
 
 What a colour of the kit's is, is one rule (`COLOUR` in `src/kit.ts`): the
 saturation of the texture where the face lies on it, over 0.45. The packs'
@@ -110,14 +110,17 @@ labels' ink and pill too. Its tones are the greys of the ground, the track
 and the platforms, one set by day and one by night. The ground, the depots'
 beds and the labels are the drawings' greys, written there as numbers beside
 the names `src/chrome.css` gives them, and `test/dusk.test.ts` holds the two
-together. By night the other tones are neutral greys, as light as they were
-when the night was blue, so each keeps its place among the others. Its
-accents are Latte's by day and Mocha's by night under the same names, so what
-is mauve is mauve in both. A lamp, a fault and the weather are the same in
-both, and so is the kit's texture, a wagon's colours with it: it is lit as
-the people are and not recoloured. Night is the same picture on the
-drawings' dusk with the labels turned round. The page takes it when the
-reader's system is dark; Night on the bar says otherwise, and the browser
+together. The grid on the beds is the drawings' too, white at 0.022 by night
+and black at 0.035 by day, as `--grid` has it: `gridTone` keeps the numbers,
+`Grid` in `src/scene.ts` draws them, and the same test holds them. By night
+the other tones are neutral greys, as light as they were when the night was
+blue, so each keeps its place among the others. Its accents are Latte's by
+day and Mocha's by night under the same names, so what is mauve is mauve in
+both. A lamp, a fault and the weather are the same in both, and so is the
+kit's texture, a wagon's colours with it: it is lit as the people are and
+not recoloured. Night is the same picture on the drawings' dusk with the
+labels turned round. The page takes it when the reader's system is dark;
+Night on the bar says otherwise, and the browser
 remembers that until it is what the system says anyway. The camera looks down
 at an angle and is orthographic, as it was: nothing grows smaller with
 distance, so the yard reads as a map. Far out, under 14 pixels to a unit

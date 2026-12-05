@@ -21,7 +21,7 @@ import { goodsSeconds } from "./motion";
 import { palette } from "./palette";
 import { Player, SPEEDS } from "./player";
 import { calls, line, outgrown, trains } from "./replay";
-import { describe, draw, fuelled, house, refuel, Stock, type Show } from "./scene";
+import { describe, draw, fuelled, Grid, house, refuel, Stock, type Show } from "./scene";
 import { clankCue, cues, Sound } from "./sound";
 import { events, files, fuel, OWN, snapshot, type Snapshot } from "./source";
 import { choose, chosen, system } from "./night";
@@ -159,7 +159,9 @@ async function start() {
   // its level. A snapshot's files without a quota have no tower.
   let quota = api ? (api.quota ?? undefined) : await fuel(dir);
   const stands = (): ReturnType<typeof plan> => ({ ...plan(yard), ...(api || quota ? {} : { towers: [] }) });
-  let picture = draw(stands(), kit, theme, logo);
+  // The layout the picture is drawn from: the grid is laid on its boards.
+  const drawn = stands();
+  let picture = draw(drawn, kit, theme, logo);
   refuel(picture.towers, quota);
   const log = api ? api.log : await events(dir);
   // Live, the window ends when the snapshot was taken, and the page opens
@@ -239,6 +241,14 @@ async function start() {
   // The scene, the camera over it and the controls that pan and zoom it.
   const view = new View(host, picture.bounds, picture.root, stock.root);
   const { scene, ground, controls } = view;
+
+  // The grid on the depots' ground, the one the sandbox snaps to and the
+  // stages stand on (src/scene.ts): shown, not dragged. It is no part of the
+  // picture, which is drawn anew where the yard's structure changes.
+  const grid = new Grid();
+  grid.dress(dark);
+  grid.lay(drawn.boards);
+  scene.add(grid.root);
 
   const size = () => {
     const { w, h } = view.resize();
@@ -432,6 +442,7 @@ async function start() {
     dark = to;
     dressed();
     ground.setHex(palette.ground);
+    grid.dress(dark);
     render();
   };
   dusk.addEventListener("click", () => {
@@ -617,8 +628,10 @@ async function start() {
             if (o instanceof CSS2DObject) o.element.remove();
           });
           scene.remove(picture.root);
-          picture = draw(stands(), kit, theme, logo);
+          const redrawn = stands();
+          picture = draw(redrawn, kit, theme, logo);
           scene.add(picture.root);
+          grid.lay(redrawn.boards);
           stock.house(picture.sheds);
           view.shine(picture.bounds);
         }

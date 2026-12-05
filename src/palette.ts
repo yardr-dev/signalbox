@@ -14,7 +14,8 @@
 // in footplate's navy and brass (engine). The colours that mean something of
 // their own (a lamp, a fault, the weather) are the same in both. Nothing
 // else in the page names a colour of the picture: the labels' are the tones
-// ink and pill, which the page hands to its stylesheet (main.ts).
+// ink and pill, which the page hands to its stylesheet (main.ts). The grid on
+// the depots' beds is the drawings' own too (gridTone below).
 
 import * as THREE from "three";
 
@@ -186,6 +187,16 @@ export function liveried(provider: string): Accent {
 export const hat = { builder: 0xffd21f, reviewer: 0xffffff } as const;
 // A lamp that flashes is dark between, and a wheel chock is its own orange.
 export const fault = { dark: 0x4a1512, chock: 0xf58a1f } as const;
+
+// The grid on the depots' beds, in the drawings' grid tone: --grid of
+// chrome.css by night and by day, which this file does not read either
+// (test/dusk.test.ts holds the two together). It is a colour and how much of
+// it lies over the bed, and no tone: white over the dusk and black over the
+// paper, hardly there.
+export const gridTone = {
+  night: { colour: 0xffffff, opacity: 0.022 },
+  day: { colour: 0x000000, opacity: 0.035 },
+} as const;
 
 // What weather does to a wagon that waits: its paint, the kit's texture, is
 // this much of what it was, and moss is a green of its own.

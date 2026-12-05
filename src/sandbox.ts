@@ -25,13 +25,13 @@ import { begin, failed, handheld, lighter } from "./canvas";
 import { pageAlias, play, START, type Description } from "./demo";
 import { added, addLink, addStage, between, earlier, gaps, linksOf, middleOf, placeAt, placeNear, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, type Gap, type Kind, type Link, type Mark } from "./edit";
 import { loadKit } from "./kit";
-import { layout, nameAt, SHED_Z, type Board, type Platform, type Point } from "./layout";
+import { layout, nameAt, SHED_Z, type Platform, type Point } from "./layout";
 import { lineOf } from "./line";
 import { palette } from "./palette";
-import { GRID, snap } from "./pieces";
+import { snap } from "./pieces";
 import { Player, SPEEDS } from "./player";
 import { line, trains, type State } from "./replay";
-import { draw, PLATFORM_HEIGHT, refuel, release, Stock, type Show } from "./scene";
+import { draw, Grid, PLATFORM_HEIGHT, refuel, release, Stock, type Show } from "./scene";
 import { tar } from "./tar";
 import { dressPage, PIXEL_RATIO, SLOP, View, type Spot } from "./view";
 import "./style.css";
@@ -103,14 +103,6 @@ const hint = "drag to pan, pinch or scroll to zoom";
 // Said once a stage is added: the track's two ends can be dragged as well.
 const dragHint = "drag a stage to move it";
 
-// How far over a board's bed the grid's lines lie: a hair, so that they do not
-// flicker with the bed's top, which is the ground (scene.ts).
-const GRID_Y = 0.02;
-// By day the pale tone lies a step off the bed's, and the grid in it is faint.
-// By night it lies a long way off the bed's, and the grid in it would be
-// louder than the track: it is drawn at this opacity then.
-const GRID_NIGHT = 0.2;
-
 // What a press is on: a gap, where a stage is added, or a platform that was
 // added, to rename or take off.
 type Target = { gap: Gap } | { platform: Platform };
@@ -133,17 +125,6 @@ interface Grab {
 // one taken off leaves it, and one added between two takes the first spot the
 // pieces can serve near them.
 type Placing = { renamed: string } | { removed: string } | { added: [after: string, before: string] };
-
-// The lines of the grid: along x and along z at every step of the grid
-// (pieces.ts) over each board, which is where a platform can be put.
-function gridOf(boards: Board[]): THREE.BufferGeometry {
-  const lines: number[] = [];
-  for (const { at, width, depth } of boards) {
-    for (let k = Math.ceil(at.x / GRID); k * GRID <= at.x + width; k++) lines.push(k * GRID, GRID_Y, at.z, k * GRID, GRID_Y, at.z + depth);
-    for (let k = Math.ceil(at.z / GRID); k * GRID <= at.z + depth; k++) lines.push(at.x, GRID_Y, k * GRID, at.x + width, GRID_Y, k * GRID);
-  }
-  return new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(lines, 3));
-}
 
 // The gap's name, to tell whether two are the same one.
 const gapKey = (g: Gap) => `${g.depot}/${g.flow}/${g.after}/${g.before}`;
@@ -267,27 +248,13 @@ async function start() {
     note.textContent = why ? `${said} · ${lighter(why)}` : said;
   };
 
-  // The grid on the ground: one set of lines over every board, in the pale
-  // tone, laid again where a board's size changed, which a platform put
-  // further right or down makes it. It lies under the rails and the
-  // platforms, which stand on the bed.
-  const grid = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ transparent: true }));
-  // The tone as the theme has it, given again when day turns to night.
-  const dressGrid = () => {
-    grid.material.color.setHex(palette.pale);
-    grid.material.opacity = system.matches ? GRID_NIGHT : 1;
-  };
-  dressGrid();
-  scene.add(grid);
-  let boards = "";
-  const lay = () => {
-    const now = JSON.stringify(stands.boards.map(({ at, width, depth }) => [at.x, at.z, width, depth]));
-    if (now === boards) return;
-    boards = now;
-    grid.geometry.dispose();
-    grid.geometry = gridOf(stands.boards);
-  };
-  lay();
+  // The grid on the ground, the main page's too (src/scene.ts): laid again
+  // where a board's size changed, which a platform put further right or down
+  // makes it, and in the tone of the hour, given again when day turns to night.
+  const grid = new Grid();
+  grid.dress(system.matches);
+  grid.lay(stands.boards);
+  scene.add(grid.root);
 
   // Drawn again on the next frame, and on every frame while anything moves.
   let stale = true;
@@ -307,7 +274,7 @@ async function start() {
   system.addEventListener("change", () => {
     dressPage(system.matches, undefined);
     ground.setHex(palette.ground);
-    dressGrid();
+    grid.dress(system.matches);
     stale = true;
   });
 
@@ -662,7 +629,7 @@ async function start() {
     stock.house(picture.sheds);
     view.shine(picture.bounds);
     refuel(picture.towers, quota);
-    lay();
+    grid.lay(stands.boards);
   };
   // The day played again from what the visitor made: the yard is drawn anew,
   // and the replay starts from the window's start, playing. The track is longer
