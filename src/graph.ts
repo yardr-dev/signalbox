@@ -168,6 +168,8 @@ export function graph(yard: Yard, cast: readonly Bead[], events: readonly YardEv
     }
   }
   const free = new Map<string, number[]>();
+  // By row, how many still beads it has: counted as their lanes are taken.
+  const still = new Map<string, number>();
   for (const stay of [...stays].sort((a, b) => Number(a.still) - Number(b.still) || a.from - b.from || a.to - b.to)) {
     const lanes = free.get(stay.row) ?? [];
     free.set(stay.row, lanes);
@@ -176,10 +178,11 @@ export function graph(yard: Yard, cast: readonly Bead[], events: readonly YardEv
     if (lane < 0) lane = lanes.length;
     lanes[lane] = Math.max(stay.to, stay.from + 1);
     for (const span of stay.spans) span.lane = lane;
+    if (stay.still) still.set(stay.row, (still.get(stay.row) ?? 0) + 1);
   }
   for (const row of table) {
     row.lanes = Math.max(1, free.get(row.key)?.length ?? 1);
-    row.still = stays.filter((s) => s.still && s.row === row.key).length;
+    row.still = still.get(row.key) ?? 0;
   }
 
   return { from, to, rows: table, traces: [...traces.values()].filter((t) => t.spans.length > 0) };
