@@ -13,8 +13,9 @@
 // the faces the pack had painted in a colour (COLOUR says which) are
 // painted again, by accented, in an accent of the palette (palette.ts), and
 // of the steam locomotive in its livery's navy and brass; a silo's band is
-// left for the scene to paint (TINT). The rails are painted
-// flat, in the track's tone: they are the ribbon a track reads as.
+// left for the scene to paint (TINT). The rail tile is its rails alone, painted
+// flat in slate as a curve's rails are. The scene lays the sleepers, boxes in
+// the track's tone, and they are the ribbon a track reads as.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -295,11 +296,23 @@ function texture(u: number, v: number, wears: THREE.Material): [number, number, 
 // of its own that it names, or TINT for the scene to say.
 export type Wear = Tone | Accent | number | typeof TINT;
 
-// A rail's faces: the track's tone, with what the pack had dark, its rails,
-// dark on it. A rail whose texture cannot be read is all the track's.
-function sleeper(u: number, v: number, wears: THREE.Material): Wear {
-  const tone = toned(...(texture(u, v, wears) ?? [255, 255, 255]));
-  return tone === "slate" || tone === "roof" ? "slate" : "track";
+// The sleepers come off the rail tile. The pack's wood is the one colour the
+// tile has, its rails being iron, so the sleepers are the faces that are
+// coloured. The scene lays a straight's sleepers as boxes, as it lays a
+// curve's (Rails in scene.ts), and the tile keeps its rails, which wear slate
+// as a curve's do. The faces leave the mesh's index and no vertex moves. A
+// tile whose texture cannot be read keeps its sleepers, as every model keeps
+// the pack's colours then.
+function unsleepered(model: THREE.Object3D) {
+  model.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    const kept: number[] = [];
+    for (const { face, u, v, own } of faces(part)) {
+      const is = texture(u, v, own);
+      if (!is || !coloured(...is)) kept.push(...face);
+    }
+    (part.geometry as THREE.BufferGeometry).setIndex(kept);
+  });
 }
 
 // What the faces the pack painted a colour are painted in here: the first
@@ -484,8 +497,10 @@ export async function loadKit(base: string, theme?: Theme): Promise<Kit> {
     // Under the snowflake theme a building's roof wears snow; the steam
     // locomotive keeps its livery's navy and brass.
     const wears: typeof trim = trim && theme === "snowflake" && part !== "locomotive" ? [trim[0], SNOW] : trim;
-    if (part === "rail") flat(model, sleeper);
-    else if (wears) accented(model, wears);
+    if (part === "rail") {
+      unsleepered(model);
+      flat(model, () => "slate");
+    } else if (wears) accented(model, wears);
     // What else rolls is the pack's own, as a figure is.
     else sunlit(model);
     const mouth = part === "works" ? chimney(group) : undefined;

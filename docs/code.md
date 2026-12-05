@@ -212,9 +212,10 @@
   image with a peer's mail rides the load of logs. A
   wagon's box, when its model does not load, is the blue of the kit's blue
   container (`0x658dd6`), a locomotive's its livery's navy
-  (`0x1f4f95`): `stand` in `src/palette.ts`. Rail alone is painted
-  flat (`flat`), in the track's tone, its rails dark by how light the pack
-  had them (`toned`). A figure keeps the pack's texture.
+  (`0x1f4f95`): `stand` in `src/palette.ts`. The rail tile is painted
+  flat (`flat`) in slate, as a curve's rails are. `unsleepered` takes the
+  pack's sleepers off it, and the scene lays a straight's as it lays a
+  curve's. A figure keeps the pack's texture.
   Platforms, signals and the silos' indicators are boxes in the palette's
   tones, a signal box, the telegraph's poles and a peer's board in their
   accents. The kit's diesel is a track's shunter, and its steam locomotive
@@ -249,8 +250,9 @@
   every track, from the headshunt's points to the buffer: one track past the
   parked shunter, then the points out to it. A siding's points cross it by
   lying over it. The points are S-curves (`curve` in `motion.ts`), each
-  rail swept along the bezier with single sleepers at the tile's spacing,
-  and run on as waypoints.
+  rail swept along the bezier and run on as waypoints. Their sleepers are
+  the straights' sleepers: one box, laid by `sleepers` in `src/scene.ts`,
+  `SLEEPER_THICK` thick and `SLEEPER_SPACING` apart by arc length.
 - `src/scene.ts` draws a layout: `draw` what stands still, `refuel` the coal
   in the silos' indicators from a quota, `Stock` the wagons
   and figures, which it moves from one state to the next, each figure with a

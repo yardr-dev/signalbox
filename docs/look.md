@@ -59,10 +59,14 @@ track a quieter return line is laid as rail beside the main line, the same
 gauge in lower contrast sleepers and rails from the headshunt's points to
 the buffer, so a shunter running round a wagon is on rail; where a siding's
 points cross it the rails only lie over each other. The points are S-curves
-of swept rails, with single sleepers at the straight spacing, each turned
-to the curve's tangent: a
+of swept rails, with single sleepers, each turned to the curve's tangent: a
 siding's from the main line into its stub, the headshunt's from the single
-track, where the shunter is parked, out to the return line. The paint says
+track, where the shunter is parked, out to the return line. A sleeper is
+one box, on a straight as on a curve. It is 0.15 thick and 0.475 from the
+next along the track, as near as a stretch's length allows, and it wears the
+track's tone, or the return line's. Nobody can tell by the sleepers where a
+straight ends and a curve begins. A straight's rails are the same slate as a
+curve's. The paint says
 nothing of the bead:
 its type is read from its label and its card, not from its wagon. Red and
 maroon are no building's: red is a fault's and a stop lamp's.

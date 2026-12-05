@@ -11,7 +11,7 @@ import { HEADSHUNT, layout, people, PLACE_X, RETURN_Z, SHED_WIDTH, SIDING_Z, typ
 import { curve, GOODS_END, goodsSeconds, measure, PUFF_SECONDS, PUFFS, RUN_OUT, turnout, TWEEN_MIN, WALK_MAX } from "../src/motion";
 import { accents, building, dress, engine, fault as tint, hat, iron, lamp, liveried, livery, paint, palette, SHADE, shade, smoke, stand, steam, tinted, weathering, type Accent, type Tone } from "../src/palette";
 import { BACKLOG, COUPLING } from "../src/shunt";
-import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, house, Rails, refuel, release, resets, sign, Stock, titled, waited, wrong } from "../src/scene";
+import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, house, Rails, refuel, release, resets, sign, SLEEPER_SPACING, SLEEPER_THICK, Stock, titled, waited, wrong } from "../src/scene";
 import { SNOW, SNOWFLAKE } from "../src/theme";
 import { stretches } from "../src/pieces";
 import type { Bead, Edge, Provider, Quota, Yard } from "../src/yard";
@@ -603,8 +603,68 @@ describe("the kit's own models", () => {
     // A silo's band is its provider's, and the tank has no colour beside it.
     const [silo] = kinds("silo", 1);
     expect(Object.keys(silo!).sort()).toEqual(["texture", TINT]);
-    // The rails are flat, in the track's tone, as they were.
-    expect(Object.keys(kinds("rail", 1)[0]!).sort()).toEqual(["slate", "track"]);
+    // The rail tile is its rails, flat, in the slate a curve's rails wear.
+    expect(Object.keys(kinds("rail", 1)[0]!).sort()).toEqual(["slate"]);
+  });
+
+  test("a straight's sleepers and rails are a curve's: the tile has no sleepers, one box lies along both, SLEEPER_THICK thick and SLEEPER_SPACING apart, and the rails and the sleepers wear the paint of the line, running or quiet", () => {
+    // mckean asked for sleepers halfway between the pack's tile (0.2 thick,
+    // 0.5 apart) and what a curve had (0.1, 0.45).
+    expect([SLEEPER_THICK, SLEEPER_SPACING]).toEqual([0.15, 0.475]);
+    // Ten tiles of 0.95 from the origin, and a curve from their end. A step
+    // that is not 1 would stretch a sleeper that stood on the tile.
+    const [from, to] = [{ x: 9.5, z: 0 }, { x: 14, z: 1.5 }];
+    const matrices = (of: THREE.InstancedMesh) =>
+      Array.from({ length: of.count }, (_, i) => {
+        const m = new THREE.Matrix4();
+        of.getMatrixAt(i, m);
+        return m;
+      });
+    const places = (of: THREE.InstancedMesh) => matrices(of).map((m) => new THREE.Vector3().setFromMatrixPosition(m));
+    for (const quiet of [false, true]) {
+      const line = quiet ? "quiet" : "running";
+      const rails = new Rails();
+      rails.run({ x: 0, z: 0 }, 9.5, 0, quiet);
+      rails.curve(from, to, quiet);
+      const tiles: THREE.InstancedMesh[] = [];
+      const boxes: THREE.InstancedMesh[] = [];
+      const swept: THREE.Mesh[] = [];
+      rails.build(own.make("rail")).traverse((part) => {
+        if (part instanceof THREE.InstancedMesh) (part.geometry instanceof THREE.BoxGeometry ? boxes : tiles).push(part);
+        else if (part instanceof THREE.Mesh) swept.push(part);
+      });
+      // The tile is its rails: nothing of it stands lower than their feet, at
+      // 0.05, where the pack's sleepers stood from the ground.
+      expect(tiles, line).toHaveLength(1);
+      const [position, index] = [tiles[0]!.geometry.getAttribute("position"), tiles[0]!.geometry.getIndex()!];
+      expect(Math.min(...Array.from(index.array, (i) => position.getY(i))), line).toBeCloseTo(0.05, 6);
+      // The straight's rails wear what the curve's two swept rails wear, and
+      // all of them the line's slate: nothing of the tile is the sleepers'
+      // tone.
+      const slate = paint(quiet ? "quietRail" : "slate");
+      expect(swept.map((r) => r.material), line).toEqual([slate, slate]);
+      expect([tiles[0]!.material].flat(), line).toEqual([slate]);
+      // One box for the run and one for the curve, the same box, the run's
+      // first along x.
+      expect(boxes, line).toHaveLength(2);
+      const [straight, curved] = boxes.sort((a, b) => places(a)[0]!.x - places(b)[0]!.x) as [THREE.InstancedMesh, THREE.InstancedMesh];
+      expect(straight.geometry, line).toBe(curved.geometry);
+      for (const [way, length] of [[straight, 9.5], [curved, measure(curve(from, to))]] as const) {
+        expect(way.material, line).toBe(paint(quiet ? "quietTrack" : "track"));
+        // Along the track a sleeper is the box's thickness, and no instance
+        // stretches it.
+        way.geometry.computeBoundingBox();
+        const thick = way.geometry.boundingBox!.getSize(new THREE.Vector3()).x;
+        for (const m of matrices(way)) expect(thick * new THREE.Vector3().setFromMatrixScale(m).x, line).toBeCloseTo(SLEEPER_THICK, 6);
+        // SLEEPER_SPACING apart, as near as the whole number of them allows:
+        // the count is the way's length over it, rounded.
+        expect(Math.abs(length / way.count - SLEEPER_SPACING), line).toBeLessThanOrEqual(SLEEPER_SPACING / (2 * way.count) + 1e-9);
+      }
+      // Across the joint they stand as far apart as along either, so that
+      // nobody tells by them where one ends.
+      const at = [...places(straight), ...places(curved)];
+      at.slice(1).forEach((p, i) => expect(Math.hypot(p.x - at[i]!.x, p.z - at[i]!.z), `${line} ${i}`).toBeCloseTo(SLEEPER_SPACING, 1));
+    }
   });
 
   test("a wagon in the yard wears the kit's texture and nothing else, whatever its bead's type, and night changes none of it", () => {
@@ -917,9 +977,10 @@ describe("the rails of a track", () => {
     sx: number;
     sz: number;
     mats: THREE.Material[];
-    // A curve's sleeper, told from a straight's tile by its size: the
-    // middle sleeper stands over the return line, where the straight's
-    // rail is, so no place tells them apart.
+    // A sleeper's box, a straight's or a curve's, told from a straight's
+    // tile by its size: a box is under 0.5 across and the tile is 0.7. No
+    // place tells them apart: a straight's sleepers stand on its tiles' line,
+    // and a curve's middle one over the return line.
     sleeper: boolean;
   }
   const tiles = (l: ReturnType<typeof layout>): Tile[] => {
@@ -967,7 +1028,7 @@ describe("the rails of a track", () => {
       const ends = turnout(t.at.x - HEADSHUNT, t.at.z);
       // An instance matrix is stored in float32: its z is the tile's within
       // rounding, well under a tile from any other rail.
-      const on = laid.filter((p) => Math.abs(p.z - (t.at.z + RETURN_Z)) < 1e-4 && p.x > ends.to.x).map((p) => p.x);
+      const on = laid.filter((p) => !p.sleeper && Math.abs(p.z - (t.at.z + RETURN_Z)) < 1e-4 && p.x > ends.to.x).map((p) => p.x);
       // The straight's tiles, each about a unit long: the first and last
       // centres stand half a tile in from each end. To five places: at the
       // far end a unit is millions of float32 steps from the origin.
@@ -976,12 +1037,12 @@ describe("the rails of a track", () => {
       expect(Math.min(...on), t.key).toBeCloseTo(ends.to.x + step / 2, 5);
       expect(Math.max(...on), t.key).toBeCloseTo(ends.to.x + length - step / 2, 5);
       // The points' curve before it: swept rails from the single track out to
-      // the return line, with single sleepers along it at the straight
-      // spacing, joining both tangentially.
+      // the return line, with single sleepers along it, SLEEPER_SPACING
+      // apart, joining both tangentially.
       const bent = laid
         .filter((p) => p.sleeper && p.x > ends.from.x - 0.01 && p.x < ends.to.x + 0.01 && p.z < t.at.z - 1e-4 && p.z > t.at.z + RETURN_Z + 1e-4)
         .sort((a, b) => a.x - b.x);
-      expect(bent.length, t.key).toBe(Math.round(measure(curve(ends.from, ends.to)) / 0.45));
+      expect(bent.length, t.key).toBe(Math.round(measure(curve(ends.from, ends.to)) / SLEEPER_SPACING));
       const straight = laid.find((p) => !p.sleeper && Math.abs(p.z - (t.at.z + RETURN_Z)) < 1e-4 && p.x > ends.to.x)!.yaw;
       expect(Math.abs(bent[0]!.yaw - straight), t.key).toBeLessThan(0.3);
       expect(Math.abs(bent.at(-1)!.yaw - straight), t.key).toBeLessThan(0.3);
@@ -1012,13 +1073,14 @@ describe("the rails of a track", () => {
     for (const s of l.sidings) {
       const main = s.at.z - SIDING_Z;
       const from = { x: s.at.x + SIDING_Z, z: main };
-      // The curve's sleepers: between the main line and the stub, the
-      // return line's straight rail told from them by size, not place: the
-      // middle sleeper stands over it.
+      // The curve's sleepers: between the main line and the stub, and not
+      // the return line's. Its straight's sleepers stand there too and are
+      // told from them by their paint, not by place: the curve's middle
+      // sleeper stands over the return line.
       const bent = laid
-        .filter((p) => p.sleeper && p.x > from.x - 0.01 && p.x < s.at.x + 0.01 && p.z < main - 1e-4 && p.z > s.at.z + 1e-4)
+        .filter((p) => p.sleeper && !p.mats.includes(paint("quietTrack")) && p.x > from.x - 0.01 && p.x < s.at.x + 0.01 && p.z < main - 1e-4 && p.z > s.at.z + 1e-4)
         .sort((a, b) => a.x - b.x);
-      expect(bent.length, s.key).toBe(Math.round(measure(curve(from, s.at)) / 0.45));
+      expect(bent.length, s.key).toBe(Math.round(measure(curve(from, s.at)) / SLEEPER_SPACING));
       const straight = laid.find((p) => !p.sleeper && Math.abs(p.z - main) < 1e-4)!.yaw;
       expect(Math.abs(bent[0]!.yaw - straight), s.key).toBeLessThan(0.3);
       expect(Math.abs(bent.at(-1)!.yaw - straight), s.key).toBeLessThan(0.3);
@@ -1138,7 +1200,7 @@ describe("the rails of a track", () => {
     expect(tilesOf(() => true)).toHaveLength(18 + 6 + 51);
     expect(laid.some((p) => p.mats.includes(paint("quietTrack")) || p.mats.includes(paint("quietRail")))).toBe(false);
     expect(spans(l).some((r) => r.wears === paint("quietRail"))).toBe(false);
-    // The turns are swept: two rails for each, along the quarter, with a sleeper every 0.45 of it.
+    // The turns are swept: two rails for each, along the quarter. Every stretch, a turn or a straight, has a sleeper every SLEEPER_SPACING of it.
     const turns = stretches(l.tracks[0]!.path!).filter((s) => s.turn);
     expect(turns).toHaveLength(2);
     const swept = spans(l).filter((r) => r.wears === paint("slate") && r.max.y < 1 && r.max.x - r.min.x > 2);
@@ -1148,7 +1210,7 @@ describe("the rails of a track", () => {
       expect(r.max.x).toBeLessThan(15 + 0.31);
     }
     const sleepers = laid.filter((p) => p.sleeper);
-    expect(sleepers).toHaveLength(turns.reduce((n, t) => n + Math.round(measure(t.way) / 0.45), 0));
+    expect(sleepers).toHaveLength(stretches(l.tracks[0]!.path!).reduce((n, s) => n + Math.max(1, Math.round(measure(s.way) / SLEEPER_SPACING)), 0));
     for (const p of sleepers) {
       expect(p.mats).toContain(paint("track"));
       expect(p.sx).toBeCloseTo(1, 6);
@@ -1178,7 +1240,8 @@ describe("the rails of a track", () => {
     // Only the return line is no more.
     expect(tiles(was).some((p) => p.mats.includes(paint("quietTrack")))).toBe(true);
     expect(tiles(now).some((p) => p.mats.includes(paint("quietTrack")))).toBe(false);
-    expect(tiles(now).filter((p) => p.sleeper)).toHaveLength(0);
+    // Its sleepers lie along the main line alone: no turnout's curve.
+    expect(tiles(now).filter((p) => p.sleeper && Math.abs(p.z - now.tracks[0]!.at.z) > 1e-4)).toHaveLength(0);
   });
 
   test("a loop's rails are swept a half gauge either side of its path all the way round, and its sleepers lie on it", () => {
@@ -1187,9 +1250,9 @@ describe("the rails of a track", () => {
     const l = placing({ "pier/default/one": { x: 0, z: 12 }, "pier/default/two": { x: -6, z: 36 }, "pier/default/three": { x: 24, z: 36 } });
     const turns = stretches(l.tracks[0]!.path!).filter((s) => s.turn);
     expect(turns).toHaveLength(3);
-    const near = (p: { x: number; z: number }) =>
+    const near = (p: { x: number; z: number }, of = turns) =>
       Math.min(
-        ...turns.flatMap(({ way }) =>
+        ...of.flatMap(({ way }) =>
           way.slice(1).map((b, i) => {
             const a = way[i]!;
             const t = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2)));
@@ -1212,15 +1275,16 @@ describe("the rails of a track", () => {
       expect(near(p)).toBeGreaterThan(0.24);
       expect(near(p)).toBeLessThan(0.36);
     }
-    for (const sleeper of tiles(l).filter((p) => p.sleeper)) expect(near(sleeper)).toBeLessThan(0.01);
+    // Its sleepers lie on the path, the straights' as the turns'.
+    const path = stretches(l.tracks[0]!.path!);
+    for (const sleeper of tiles(l).filter((p) => p.sleeper)) expect(near(sleeper, path)).toBeLessThan(0.01);
   });
 });
 
 describe("a curve's swept rails and sleepers", () => {
   // A siding's points and the headshunt's turnout, as motion.ts lays them:
   // one mesh per rail swept along the bezier, single sleepers along it by
-  // arc length at the straight tile's spacing (0.45: three to the tile, at
-  // -0.45, 0 and 0.45).
+  // arc length, SLEEPER_SPACING apart.
   const siding = { from: { x: 19.3 + SIDING_Z, z: 10 }, to: { x: 19.3, z: 10 + SIDING_Z } };
   const bends = [siding, turnout(-12, 10)];
 
@@ -1262,16 +1326,16 @@ describe("a curve's swept rails and sleepers", () => {
     }
   });
 
-  test("sleepers lie along the curve by arc length, at the straight spacing and unscaled", () => {
+  test("sleepers lie along the curve by arc length, SLEEPER_SPACING apart and unscaled", () => {
     for (const { from, to } of bends) {
       const way = curve(from, to);
       const { sleepers } = built(from, to);
-      expect(sleepers.length).toBe(Math.round(measure(way) / 0.45));
+      expect(sleepers.length).toBe(Math.round(measure(way) / SLEEPER_SPACING));
       const at = sleepers.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
-      // Evenly spaced, about the straight tile's 0.45 apart.
+      // Evenly spaced, about SLEEPER_SPACING apart.
       const gaps = at.slice(1).map((p, i) => Math.hypot(p.x - at[i]!.x, p.z - at[i]!.z));
       for (const gap of gaps) expect(gap).toBeCloseTo(measure(way) / sleepers.length, 1);
-      expect(measure(way) / sleepers.length).toBeCloseTo(0.45, 1);
+      expect(measure(way) / sleepers.length).toBeCloseTo(SLEEPER_SPACING, 1);
       // Each turned to the tangent: joining the straights at both ends,
       // steepest halfway over. And not scaled.
       const yaw = sleepers.map((m) => {

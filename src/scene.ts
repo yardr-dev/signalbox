@@ -178,18 +178,22 @@ function hash(text: string): number {
   return h;
 }
 
-// A curve's rails and sleepers, as the straight tile has them: track.glb is
-// a unit long, its two rails 0.1 wide and 0.1 high on the sleepers with
-// their middles 0.6 apart, its three sleepers 0.1 thick at -0.45, 0 and
-// 0.45. A curve sweeps the rails' profile along its points, the bezier's
-// samples or a quarter turn's, and lays single sleepers this far apart by arc
-// length, each turned to the tangent.
+// A track's rails and sleepers. The straight tile, track.glb, is a unit long
+// with two rails 0.1 wide and 0.1 high, their middles 0.6 apart. The pack laid
+// them on three sleepers 0.2 thick, 0.5 apart, which kit.ts takes off. A curve
+// sweeps the rails' profile along its points, the bezier's samples or a
+// quarter turn's, and wears the slate the tile's rails wear (kit.ts). Every
+// sleeper, a straight's and a curve's, is a box laid by arc length, each turned
+// to the tangent.
 const GAUGE = 0.6;
 const RAIL_WIDTH = 0.1;
 const RAIL_HEIGHT = 0.1;
 const RAIL_Y = 0.05;
-const SLEEPER_SPACING = 0.45;
-const SLEEPER_THICK = 0.1;
+// Halfway between what the tile had (0.5 apart, 0.2 thick) and what a curve had
+// (0.45, 0.1), so that nobody tells by them where a straight ends and a curve
+// begins.
+export const SLEEPER_SPACING = 0.475;
+export const SLEEPER_THICK = 0.15;
 const SLEEPER_HEIGHT = 0.05;
 const SLEEPER_WIDTH = 1.0;
 // The step the rails are swept in: fine enough that they read as smooth
@@ -237,10 +241,13 @@ function rail(way: Point[], side: 1 | -1): THREE.BufferGeometry {
   return geometry;
 }
 
-// A curve's sleepers: single boxes at the straight spacing by arc length,
-// each turned to the tangent and not scaled. They are spread over a length
-// given, which is the way's own for a quarter turn; a bezier's is the one its
-// waypoints measure, as they were laid before there were quarter turns.
+// A way's sleepers, a straight's and a curve's alike: single boxes by arc
+// length, each turned to the tangent and not scaled. They are spread over a
+// length given, which is the way's own for a straight and for a quarter turn;
+// a bezier's is the one its waypoints measure, as they were laid before there
+// were quarter turns. A sleeper stands half a spacing in from each end of its
+// way, so across the joint of two ways the last sleeper and the first are about
+// one spacing apart.
 function sleepers(way: Point[], length: number): THREE.Matrix4[] {
   const n = Math.max(1, Math.round(length / SLEEPER_SPACING));
   const run: number[] = [0];
@@ -263,13 +270,22 @@ function sleepers(way: Point[], length: number): THREE.Matrix4[] {
   return matrices;
 }
 
+// A way that has sleepers along it: its points, how long it is, and whether it
+// is a return line's.
+interface Way {
+  way: Point[];
+  length: number;
+  quiet: boolean;
+}
+
 // Lays the rails: straights as instances of the tile, curves as what they
-// are, each rail swept along the points of the curve with single sleepers
-// along it. A yard is mostly rail.
+// are, each rail swept along the points of the curve. Single sleepers, boxes,
+// lie along every straight and every curve. A yard is mostly rail.
 export class Rails {
   private readonly at: THREE.Matrix4[] = [];
   private readonly quietAt: THREE.Matrix4[] = [];
-  private readonly bends: { way: Point[]; length: number; quiet: boolean }[] = [];
+  private readonly bends: Way[] = [];
+  private readonly straights: Way[] = [];
 
   // A straight run from a point, at an angle on the ground (0 is along x).
   run(from: Point, length: number, angle = 0, quiet = false) {
@@ -285,11 +301,16 @@ export class Rails {
         .multiply(new THREE.Matrix4().makeScale(step, 1, 1));
       at.push(m);
     }
+    // The tile has its rails alone, scaled along the run by its step. The
+    // sleepers are laid along the run as a curve's are, so that on a run of
+    // any length they are as thick as a curve's.
+    const to = { x: from.x + Math.cos(angle) * length, z: from.z - Math.sin(angle) * length };
+    this.straights.push({ way: [from, to], length, quiet });
   }
 
   // A curve from one straight to another: the same S motion.ts runs on. Its
   // rails are swept along it, one mesh each; its sleepers lie along it by
-  // arc length at the straight tile's spacing, each turned to the tangent.
+  // arc length, each turned to the tangent.
   curve(from: Point, to: Point, quiet = false) {
     this.bends.push({ way: curve(from, to, FINE), length: measure(curve(from, to)), quiet });
   }
@@ -321,25 +342,28 @@ export class Rails {
       };
       make(this.quietAt, Array.isArray(part.material) ? part.material.map(subdued) : subdued(part.material));
     });
-    // The curves' sleepers share one box: the tile's sleeper stood alone.
+    // Every sleeper, a straight's and a curve's, is this one box. The tile has
+    // none. It wears the track's tone, or the return line's where it is quiet.
     const box = new THREE.BoxGeometry(SLEEPER_THICK, SLEEPER_HEIGHT, SLEEPER_WIDTH);
     box.translate(0, SLEEPER_HEIGHT / 2, 0);
+    const lay = ({ way, length, quiet }: Way) => {
+      const matrices = sleepers(way, length);
+      const laid = new THREE.InstancedMesh(box, quiet ? paint("quietTrack") : paint("track"), matrices.length);
+      laid.receiveShadow = true;
+      matrices.forEach((m, i) => laid.setMatrixAt(i, m));
+      group.add(laid);
+    };
     for (const bend of this.bends) {
-      // The kit paints the tile's rails slate and its sleepers the track's
-      // tone; a quiet curve wears the return line's, as its tiles did.
+      // A curve's rails are slate, and a quiet curve's the return line's.
       const railWears = bend.quiet ? paint("quietRail") : paint("slate");
-      const sleeperWears = bend.quiet ? paint("quietTrack") : paint("track");
       for (const side of [1, -1] as const) {
         const swept = new THREE.Mesh(rail(bend.way, side), railWears);
         swept.receiveShadow = true;
         group.add(swept);
       }
-      const matrices = sleepers(bend.way, bend.length);
-      const laid = new THREE.InstancedMesh(box, sleeperWears, matrices.length);
-      laid.receiveShadow = true;
-      matrices.forEach((m, i) => laid.setMatrixAt(i, m));
-      group.add(laid);
+      lay(bend);
     }
+    for (const straight of this.straights) lay(straight);
     return group;
   }
 }
