@@ -80,9 +80,13 @@ export class GraphView implements View {
   private readonly byBead = new Map<string, { trace: Trace; g: SVGGElement }>();
   private readonly filter = document.createElement("div");
   private depot: string | undefined;
-  // The depot's name held at the sheet's top, scrolled into its band; the
-  // bands' heads by their tops, and the one the strip shows.
+  // The strip held at the sheet's top: the hours and the clock's plate over
+  // all of the graph, and the depot's name once its band is scrolled; the
+  // bands' heads by their tops, and the one the strip names.
   private readonly heads = svg("svg", { class: "graph stages", "aria-hidden": "true" });
+  private readonly hours = svg("g");
+  private readonly plate = svg("g", { class: "hand" });
+  private readonly headName = svg("text", { x: 20, y: OVER + 22, class: "band-name" });
   private bands: { depot: string; y: number }[] = [];
   private heading: string | undefined;
   // The rows folded, with their first folded lane, and those the reader
@@ -99,7 +103,11 @@ export class GraphView implements View {
   constructor(private readonly page: Page) {
     this.filter.className = "filter";
     this.root.append(this.still, this.lines, this.veil, this.rules, this.hand, this.riders);
-    this.hand.append(svg("line", { y1: TOP - 14 }), svg("rect", { y: 6, height: 20, rx: 4 }), svg("text", { y: 20 }));
+    // The clock's line runs down the graph; its plate, with the time, stands
+    // in the strip over it, where the hours are.
+    this.hand.append(svg("line", { y1: TOP - 14 }));
+    this.plate.append(svg("rect", { y: OVER + 6, height: 20, rx: 4 }), svg("text", { y: OVER + 20 }));
+    this.heads.append(this.hours, this.headName, this.plate);
     page.sheet.append(this.filter, this.heads, this.root);
     page.sheet.addEventListener("scroll", () => this.strip(), { passive: true });
     this.scrubbing();
@@ -113,7 +121,7 @@ export class GraphView implements View {
     this.heads.classList.toggle("over", over);
     if (depot === this.heading) return;
     this.heading = depot;
-    this.heads.replaceChildren(...(depot === undefined ? [] : [svg("text", { x: 20, y: OVER + 22, class: "band-name" }, depot)]));
+    this.headName.textContent = depot ?? "";
   }
 
   // Open a folded row, or fold an open one.
@@ -277,7 +285,7 @@ export class GraphView implements View {
     this.heads.setAttribute("height", String(OVER + BAND_HEAD + 4));
     this.heads.setAttribute("viewBox", `0 0 ${this.width} ${OVER + BAND_HEAD + 4}`);
     this.heading = undefined;
-    this.heads.replaceChildren();
+    this.headName.textContent = "";
     this.root.setAttribute("width", String(this.width));
     this.root.setAttribute("height", String(this.height));
     this.root.setAttribute("viewBox", `0 0 ${this.width} ${this.height}`);
@@ -285,6 +293,7 @@ export class GraphView implements View {
 
     // The hours, over the veil: they are of the whole day.
     const ruled: SVGElement[] = [];
+    const named: SVGElement[] = [];
     const every = rule(g.to - g.from, Math.max(2, Math.floor((this.width - LEFT - RIGHT) / 110)));
     // From the first mark of the reader's own clock in the window.
     const zone = new Date(g.from).getTimezoneOffset() * 60000;
@@ -294,8 +303,11 @@ export class GraphView implements View {
     if (g.to > g.from) this.still.prepend(...grid({ x: 0, y: 0, width: this.width, height: this.height }, gridStep(this.x(mark + every) - this.x(mark)), this.x(mark)));
     for (let t = mark; t <= g.to; t += every) {
       const x = Math.round(this.x(t));
-      ruled.push(svg("line", { x1: x, y1: TOP - 8, x2: x, y2: this.height - 8, class: "hour" }), svg("text", { x, y: 22, class: "hour-name" }, HOUR.format(t)));
+      ruled.push(svg("line", { x1: x, y1: TOP - 8, x2: x, y2: this.height - 8, class: "hour" }));
+      named.push(svg("text", { x, y: OVER + 22, class: "hour-name" }, HOUR.format(t)));
     }
+    // The hours' names, in the strip: they stay over the graph when it scrolls.
+    this.hours.replaceChildren(...named);
     // The folds' buttons, over the veil: they open a row at any time.
     this.rules.replaceChildren(...ruled, ...folders);
 
@@ -477,11 +489,13 @@ export class GraphView implements View {
       this.veil.setAttribute("y", String(TOP - 8));
       this.veil.setAttribute("width", Math.max(0, this.width - x).toFixed(1));
       this.veil.setAttribute("height", String(Math.max(0, this.height - TOP)));
-      this.hand.style.display = clock ? "" : "none";
+      this.hand.style.display = this.plate.style.display = clock ? "" : "none";
       if (clock) {
         const label = HOUR.format(at);
-        const [line, plate, text] = [...this.hand.children] as [SVGLineElement, SVGRectElement, SVGTextElement];
+        const line = this.hand.firstElementChild as SVGLineElement;
+        const [plate, text] = [...this.plate.children] as [SVGRectElement, SVGTextElement];
         this.hand.setAttribute("transform", `translate(${x.toFixed(1)},0)`);
+        this.plate.setAttribute("transform", `translate(${x.toFixed(1)},0)`);
         line.setAttribute("y2", String(this.height - 8));
         if (text.textContent !== label) text.textContent = label;
         const w = label.length * 7.25 + 14;

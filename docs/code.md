@@ -378,7 +378,8 @@
   down the page, the open beads' chips ride it, and what it has not reached
   lies under a veil. A drag across the graph seeks the replay; a click on a
   line opens its bead. Every band is on the same hours, under its depot's
-  name, which stays at the sheet's top while its band is scrolled. A row
+  name. A strip held at the sheet's top carries the hours, the clock's
+  plate with its time, and the name of the depot whose band is scrolled. A row
   with three or more still beads folds them into one dotted lane with a
   button that opens it. The grid is on the hour marks, split as the plan's.
   The depots over it draw one depot's band alone.
