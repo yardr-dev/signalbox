@@ -144,6 +144,14 @@ body.past .label.now {
   #yard.far .label.fuel.out {
     translate: -50% 0;
   }
+
+  /* The pill grows left from the tower's middle, and on a phone the time after
+     "out" pushed it past the window's left edge, which cut the provider's name.
+     The time is hidden here (scene.ts keeps it in a span of its own); the
+     tower's tip still says when. */
+  #yard.far .label.fuel.out .when {
+    display: none;
+  }
 }
 
 #tip {

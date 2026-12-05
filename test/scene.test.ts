@@ -82,6 +82,21 @@ beforeAll(async () => {
     dataset = {};
     ownerDocument = { defaultView: { Element } };
     parentNode = null;
+    // What a label holds: its text, and the elements in it. Setting the text drops them, as a browser
+    // does; replaceChildren takes text and elements, and the text is theirs in a row.
+    children: Element[] = [];
+    #text = "";
+    get textContent() {
+      return this.#text;
+    }
+    set textContent(text: string) {
+      this.#text = text;
+      this.children = [];
+    }
+    replaceChildren(...nodes: (string | Element)[]) {
+      this.children = nodes.filter((node): node is Element => typeof node !== "string");
+      this.#text = nodes.map((node) => (typeof node === "string" ? node : node.textContent)).join("");
+    }
     setAttribute() {}
     remove() {}
   }
@@ -2560,7 +2575,7 @@ describe("the providers' silos", () => {
   const quota = (...providers: Provider[]): Quota => ({ taken_at: "2099-01-01T00:00:00Z", providers });
   // The fixture's crew are kimi and claude: a silo each.
   const towers = () => draw(layout(yard), kit).towers;
-  const parts = (o: THREE.Object3D) => o.userData.silo as { week: THREE.Mesh; short: THREE.Mesh; name: { element: { textContent: string } }; plan: { element: { textContent: string } }; sign: { element: { textContent: string; className: string; dataset: { provider?: string } } } };
+  const parts = (o: THREE.Object3D) => o.userData.silo as { week: THREE.Mesh; short: THREE.Mesh; name: { element: { textContent: string } }; plan: { element: { textContent: string } }; sign: { element: { textContent: string; className: string; dataset: { provider?: string }; children: { className: string; textContent: string }[] } } };
   const colour = (m: THREE.Mesh) => (m.material as THREE.MeshStandardMaterial).color.getHex();
   const of = (all: THREE.Object3D[], key: string) => all.find((o) => o.userData.tower.provider === key)!;
 
@@ -2649,10 +2664,13 @@ describe("the providers' silos", () => {
     expect(colour(kimi.short)).toBe(lamp.wait);
     expect(kimi.sign.element.textContent).toBe(`resets ${at(next)}`);
     expect(kimi.sign.element.className).toBe("label fuel plain");
+    expect(kimi.sign.element.children, "a sign with nothing after a first part has no span").toEqual([]);
     filled(100, 100);
     expect(kimi.week.visible).toBe(false);
     expect(kimi.short.visible).toBe(false);
     expect(kimi.sign.element.textContent).toBe(`out · resets ${at(next)}`);
+    // What follows "out" stands in a span of its own, which a narrow window's far rule hides (style.css): the sign's words are whole either way.
+    expect(kimi.sign.element.children.map((c) => [c.className, c.textContent])).toEqual([["when", ` · resets ${at(next)}`]]);
     // Read from far out too, where a sign that only says when is hidden, and a narrow window says whose.
     expect(kimi.sign.element.className).toBe("label fuel out");
     expect(kimi.sign.element.dataset.provider).toBe("KIMI");
@@ -2661,6 +2679,12 @@ describe("the providers' silos", () => {
     expect(kimi.week.visible).toBe(true);
     expect(colour(kimi.week)).toBe(iron);
     expect(kimi.sign.element.className, "a sign that was out is not out once it is filled").toBe("label fuel plain");
+    expect(kimi.sign.element.children, "and the span of its out is gone").toEqual([]);
+    // Out with no time to say has nothing after "out" to put in a span.
+    refuel(all, quota({ ...provider("kimi"), weekly: { used_percent: 100 } }));
+    expect(kimi.sign.element.textContent).toBe("out");
+    expect(kimi.sign.element.className).toBe("label fuel out");
+    expect(kimi.sign.element.children).toEqual([]);
   });
 
   test("a provider the quota does not have, and no quota at all, is a silo with empty indicators that says unknown", () => {

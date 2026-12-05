@@ -601,7 +601,7 @@ function tower(t: Tower, kit: Kit): THREE.Object3D {
     // The provider a line over its plan, both over the roof: from far out
     // the page shows the provider alone, and on a narrow window not even
     // that, only the sign of a tower that is out, with the provider's name
-    // before it (style.css).
+    // before it and no reset time after it (style.css).
     name: label(t.provider, "tower", 0, TOWER_HEIGHT, 0, [0.5, 2]),
     plan: label("", "plan", 0, TOWER_HEIGHT, 0, [0.5, 1]),
     sign: label(UNKNOWN, "fuel", 0, 0, SILO_WALL + 0.3, [0.5, 0]),
@@ -636,7 +636,21 @@ export function refuel(towers: THREE.Object3D[], quota: Quota | undefined) {
     const name = provider?.name ?? t.provider;
     silo.name.element.textContent = name;
     silo.plan.element.textContent = provider?.plan ?? "";
-    silo.sign.element.textContent = delivery(provider);
+    // The sign's words are whole, but what follows the first " · " ("out ·
+    // resets Mon 17:00") stands in a span of its own, which a narrow window's
+    // far rule hides, so that the pill with the provider's name before it does
+    // not run past the window's edge (style.css). Setting the text clears a
+    // span an earlier refuel left.
+    const said = delivery(provider);
+    const cut = said.indexOf(" · ");
+    if (cut < 0) {
+      silo.sign.element.textContent = said;
+    } else {
+      const when = document.createElement("span");
+      when.className = "when";
+      when.textContent = said.slice(cut);
+      silo.sign.element.replaceChildren(said.slice(0, cut), when);
+    }
     // The sign's class says what it holds, for the page's far rules: one that
     // only says when is small print, hidden from far out; one that says out is
     // read from anywhere, and on a narrow window the page puts its provider's

@@ -154,7 +154,8 @@ list) has empty indicators and says "unknown". Under the pointer a silo says
 both windows in figures. From far out the plan and the sign are hidden, but
 for "out" and "unknown": the band says which provider, the indicators how
 much is left. In a window 599px wide or less, a phone's, "unknown" is hidden
-too, and "out" says whose. The levels come from `aiquokka --json`, and there
+too, and "out" says whose and not when the week starts again (the tip still
+does). The levels come from `aiquokka --json`, and there
 is no history of them: a replay shows the silos as they were when the
 snapshot was taken, marked "now", whatever time the bar stands at, and a
 snapshot without `quota.json` has no silos. Groups of people and of scripts
