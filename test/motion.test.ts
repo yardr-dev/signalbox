@@ -11,6 +11,7 @@ import {
   GOODS_MIN,
   GOODS_SECONDS,
   goodsSeconds,
+  point,
   puff,
   PUFF_RISE,
   PUFF_SECONDS,
@@ -23,6 +24,8 @@ import {
   route,
   RUN_OUT,
   seconds,
+  station,
+  stretch,
   stride,
   STRIDE_MAX,
   turn,
@@ -36,6 +39,8 @@ import {
   walkSeconds,
   type Stop,
 } from "../src/motion";
+import type { Point } from "../src/layout";
+import { join } from "../src/pieces";
 
 // A track along z = 10 that ends at x = 66, and a siding's stub above it.
 const main = (x: number): Stop => ({ at: { x, z: 10 }, line: 10, end: 66 });
@@ -347,5 +352,112 @@ describe("a works' smoke", () => {
     expect(out(0.5, 0)).toEqual([]);
     expect(out(Infinity, 0)).toEqual([]);
     expect(smokes(3600)).toBe(true);
+  });
+});
+
+describe("a placed track's path", () => {
+  // A track of pieces with a loop in it: a straight to platform one's exit at
+  // x = 6, round a half circle to its right and back along x, down, and a
+  // turn into platform two's entry at x = -6, 24 below, and a straight on.
+  const [exited, entered] = [{ x: 6, z: 12 }, { x: -6, z: 36 }];
+  const loop = join(exited, entered)!;
+  const path = [{ x: -18, z: 12 }, { x: -6, z: 12 }, ...loop, { x: 6, z: 36 }];
+  const placed = (x: number, z: number): Stop => ({ at: { x, z }, line: z, end: 6, path });
+  const [one, two] = [placed(2.95, 12), placed(2.95, 36)];
+  // How far a point is from the path, and how far from it a way ever is.
+  const off = (p: Point, of: Point[] = path) =>
+    Math.min(
+      ...of.slice(1).map((b, i) => {
+        const a = of[i]!;
+        const t = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2)));
+        return Math.hypot(p.x - (a.x + (b.x - a.x) * t), p.z - (a.z + (b.z - a.z) * t));
+      }),
+    );
+  const straying = (way: Point[], of: Point[] = path) => Math.max(...Array.from({ length: 401 }, (_, i) => off(along(way, i / 400), of)));
+
+  test("a place on it is a length along it, and the path runs straight on past both its ends", () => {
+    const line = [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 5 }];
+    // The nearest point of the path, on either segment.
+    expect(station(line, { x: 4, z: 3 })).toBeCloseTo(4, 9);
+    expect(station(line, { x: 12, z: 3 })).toBeCloseTo(13, 9);
+    expect(station(line, { x: 10, z: 0 })).toBeCloseTo(10, 9);
+    // Before its start and past its end, along the first and the last segment.
+    expect(station(line, { x: -2, z: 1 })).toBeCloseTo(-2, 9);
+    expect(station(line, { x: 11, z: 9 })).toBeCloseTo(19, 9);
+    const at = (c: number) => point(line, c);
+    expect(at(4)).toMatchObject({ x: expect.closeTo(4, 9), z: expect.closeTo(0, 9), angle: expect.closeTo(0, 9) });
+    expect(at(12)).toMatchObject({ x: expect.closeTo(10, 9), z: expect.closeTo(2, 9), angle: expect.closeTo(-Math.PI / 2, 9) });
+    expect(at(-3)).toMatchObject({ x: expect.closeTo(-3, 9), z: expect.closeTo(0, 9) });
+    expect(at(19)).toMatchObject({ x: expect.closeTo(10, 9), z: expect.closeTo(9, 9) });
+    // One is the other's inverse, out past the ends too.
+    for (const c of [-5, 0, 3.3, 10, 12.5, 15, 22]) expect(station(line, at(c))).toBeCloseTo(c, 9);
+  });
+
+  test("the way between two lengths of it has both ends and the path's points between, back where the second is the less", () => {
+    const line = [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 5 }];
+    const at = (x: number, z: number) => ({ x: expect.closeTo(x, 9), z: expect.closeTo(z, 9) });
+    expect(stretch(line, 4, 12)).toEqual([at(4, 0), at(10, 0), at(10, 2)]);
+    expect(stretch(line, 12, 4)).toEqual([at(10, 2), at(10, 0), at(4, 0)]);
+    // A point of the path at an end is that end, not it twice.
+    expect(stretch(line, 4, 10)).toEqual([at(4, 0), at(10, 0)]);
+    expect(stretch(line, 10, 4)).toEqual([at(10, 0), at(4, 0)]);
+    expect(stretch(line, 0, 15)).toEqual([at(0, 0), at(10, 0), at(10, 5)]);
+    // Out past the end it goes straight on.
+    expect(stretch(line, 12, 20)).toEqual([at(10, 2), at(10, 5), at(10, 10)]);
+    expect(stretch(line, 4, 4)).toEqual([at(4, 0), at(4, 0)]);
+  });
+
+  test("a way between its stops is the stretch of it between them, forward and back: on the path all the way, and as long", () => {
+    const length = station(path, two.at) - station(path, one.at);
+    // The loop is long: a half circle, 12 along, three more turns and 12 of straight.
+    expect(length).toBeGreaterThan(50);
+    for (const [from, to] of [[one, two], [two, one]] as const) {
+      const way = route(from, to);
+      expect(way[0]).toEqual({ x: expect.closeTo(from.at.x, 9), z: expect.closeTo(from.at.z, 9) });
+      expect(way.at(-1)).toEqual({ x: expect.closeTo(to.at.x, 9), z: expect.closeTo(to.at.z, 9) });
+      expect(measure(way)).toBeCloseTo(length, 6);
+      expect(straying(way)).toBeLessThan(0.01);
+    }
+    // The way back is the way forward the other way round, and no return line is taken: nothing stands in it.
+    expect(route(two, one, [one.at, { x: 10, z: 20 }], true)).toEqual(route(two, one));
+    expect(route(two, one)).toEqual([...route(one, two)].reverse());
+    // A stop is where it is: no way at all to itself.
+    expect(measure(route(one, one))).toBe(0);
+  });
+
+  test("out of the picture is on along the path to its end, and on past it along its last segment's heading", () => {
+    for (const from of [one, two]) {
+      const out = exit(from);
+      expect(out.at(-1)).toEqual({ x: expect.closeTo(path.at(-1)!.x + RUN_OUT, 9), z: expect.closeTo(36, 9) });
+      expect(measure(out)).toBeCloseTo(measure(path) + RUN_OUT - station(path, from.at), 6);
+      // The path, and the line the last segment lies on, run on past it.
+      expect(straying(out, [...path, { x: path.at(-1)!.x + RUN_OUT, z: 36 }])).toBeLessThan(0.01);
+    }
+  });
+
+  test("stops of two paths, or of a path and none, have no rail between them and are joined straight", () => {
+    const other = { ...one, path: [...path] };
+    expect(route(one, other)).toEqual([one.at, other.at]);
+    expect(route(one, { ...two, path: undefined })).toEqual([one.at, two.at]);
+    expect(route({ at: two.at, line: 36, end: 6 }, one)).toEqual([two.at, one.at]);
+  });
+
+  test("round a loop it turns with the rail, never half a circle at a step, and runs back as it went", () => {
+    const rest = (way: Point[]) => Array.from({ length: 401 }, (_, i) => along(way, i / 400).angle);
+    for (const way of [route(one, two), route(two, one), exit(one)]) {
+      const angles = rest(way);
+      angles.slice(1).forEach((angle, i) => expect(Math.abs(angle - angles[i]!)).toBeLessThan(0.5));
+    }
+    // Forward it faces back along x on the loop's leftward stretch, and ends along x as it began.
+    const forward = rest(route(one, two));
+    expect(forward[0]).toBeCloseTo(0, 9);
+    expect(Math.min(...forward)).toBeCloseTo(-Math.PI, 3);
+    expect(Math.max(...forward)).toBeLessThan(1e-9);
+    expect(forward.at(-1)).toBeCloseTo(0, 9);
+    // Back it starts as a wagon runs back, along x with its nose forward, and keeps that all the way round.
+    const back = rest(route(two, one));
+    expect(back[0]).toBeCloseTo(0, 9);
+    expect(Math.min(...back)).toBeCloseTo(-Math.PI, 3);
+    expect(back.at(-1)).toBeCloseTo(0, 9);
   });
 });

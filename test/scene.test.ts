@@ -8,7 +8,7 @@ import { DESCRIPTION, pageAlias, play, type Description } from "../src/demo";
 import { addStage } from "../src/edit";
 import { banded, CHIMNEY, COLOUR, coloured, accented, flat, HAT, loadKit, SILO_HEIGHT, TINT, toned, type Kit, type Part } from "../src/kit";
 import { HEADSHUNT, layout, people, PLACE_X, RETURN_Z, SHED_WIDTH, SIDING_Z, type Gate, type Layout, type Shed } from "../src/layout";
-import { curve, GOODS_END, goodsSeconds, measure, PUFF_SECONDS, PUFFS, RUN_OUT, turnout, TWEEN_MIN, WALK_MAX } from "../src/motion";
+import { curve, GOODS_END, goodsSeconds, measure, PUFF_SECONDS, PUFFS, RUN_OUT, station, turnout, TWEEN_MIN, WALK_MAX } from "../src/motion";
 import { accents, building, dress, engine, fault as tint, hat, iron, lamp, liveried, livery, paint, palette, SHADE, shade, smoke, stand, steam, tinted, weathering, type Accent, type Tone } from "../src/palette";
 import { BACKLOG, COUPLING } from "../src/shunt";
 import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, house, Rails, refuel, release, resets, sign, SLEEPER_SPACING, SLEEPER_THICK, Stock, titled, waited, wrong } from "../src/scene";
@@ -2213,6 +2213,104 @@ describe("the shunters of the stock", () => {
     expect(signs.get("to quay →")).toBe(2);
     expect(signs.get("Snowflake")).toBeGreaterThan(signs.get("to quay →")!);
     expect(signs.get("Linear")).toBeGreaterThan(signs.get("Snowflake")!);
+  });
+});
+
+describe("the stock of a placed track", () => {
+  // One flow of three stages, none of them a person's, the platforms put where
+  // the page likes: stage two 24 below stage one's rail and 12 to its left, so
+  // the track between them is a loop (src/pieces.ts), and stage three a straight on.
+  const pier = { ...yard, depots: [{ name: "pier", kind: "git", base: "main" }], flows: [{ depot: "pier", flows: [{ name: "default", stages: [{ stage: "one", next: ["two"] }, { stage: "two", next: ["three"] }, { stage: "three", terminal: true }] }] }], groups: [], routes: [], crew: [], peers: [], beads: [], edges: [] } satisfies Yard;
+  const spots = { "pier/default/one": { x: 0, z: 12 }, "pier/default/two": { x: -6, z: 36 }, "pier/default/three": { x: 24, z: 36 } };
+  const bead = (id: string, stage: string): Bead => ({ id, title: id, type: "task", stage, depot: "pier", priority: 2, created_at: "2000-01-01T00:00:00Z" });
+  // A layout is laid anew every time, as the page does it: its path is a new array.
+  const at = (put: Record<string, { x: number; z: number }>, ...beads: Bead[]) => layout({ ...pier, beads }, {}, undefined, {}, [], put);
+  const stands = (l: ReturnType<typeof layout>, id: string) => l.vehicles.find((v) => v.key === id)!.at;
+  const shunter = (stock: Stock) => stock.root.children.find((o) => o.userData.shunter === "pier/default")!;
+  const wagon = (stock: Stock, id: string) => stock.root.children.find((o) => (o.userData.bead as Bead | undefined)?.id === id && o.userData.crew !== true)!;
+  const run = <T>(stock: Stock, see: () => T): T[] => {
+    const seen: T[] = [];
+    for (let n = 0; stock.tick(0.02); n++) {
+      seen.push(see());
+      if (n > 5000) throw new Error("the stock never came to a stand");
+    }
+    return seen;
+  };
+  // How far a point is from a line of points.
+  const off = (p: { x: number; z: number }, of: { x: number; z: number }[]) =>
+    Math.min(
+      ...of.slice(1).map((b, i) => {
+        const a = of[i]!;
+        const t = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2)));
+        return Math.hypot(p.x - (a.x + (b.x - a.x) * t), p.z - (a.z + (b.z - a.z) * t));
+      }),
+    );
+  const pose = (o: THREE.Object3D) => ({ x: o.position.x, z: o.position.z, turn: o.rotation.y });
+
+  test("a bead that moved on is taken round the loop on the rails: wagon and shunter keep to the path, turned with it, a coupling apart", () => {
+    const [from, to] = [at(spots, bead("w", "one")), at(spots, bead("w", "two"))];
+    const path = from.tracks[0]!.path!;
+    // The same track laid again has a path of its own: the stock must hold the one.
+    expect(to.tracks[0]!.path).not.toBe(path);
+    expect(to.tracks[0]!.path).toEqual(path);
+    const stock = new Stock(from, kit);
+    const [engine, w] = [shunter(stock), wagon(stock, "w")];
+    stock.show(to, { tween: true });
+    const seen = run(stock, () => ({ wagon: pose(w), engine: pose(engine) }));
+    expect(seen.length).toBeGreaterThan(50);
+    for (const s of seen) {
+      expect(off(s.wagon, path), `wagon at ${JSON.stringify(s.wagon)}`).toBeLessThan(0.01);
+      expect(off(s.engine, path), `shunter at ${JSON.stringify(s.engine)}`).toBeLessThan(0.01);
+    }
+    // Out to the loop's far side, 10.5 right of stage one's exit, and faced back along x on its leftward stretch, the shunter too.
+    expect(seen.some((s) => s.wagon.x > 10 && s.wagon.z > 14 && s.wagon.z < 19)).toBe(true);
+    for (const of of ["wagon", "engine"] as const) {
+      expect(Math.min(...seen.map((s) => s[of].turn)), of).toBeLessThan(-3);
+      // Never a half circle in a tick: the move is over in a second, so at its fastest a tick of the loop is about half a radian.
+      seen.slice(1).forEach((s, i) => expect(Math.abs(s[of].turn - seen[i]![of].turn), of).toBeLessThan(Math.PI / 2));
+    }
+    // While it is pulled, the shunter is a coupling ahead of it along the rail.
+    const [start, finish] = [station(path, stands(from, "w")), station(path, stands(to, "w"))];
+    const pulled = seen.filter((s) => station(path, s.wagon) > start + 0.01 && station(path, s.wagon) < finish - 0.01);
+    expect(pulled.length).toBeGreaterThan(30);
+    for (const s of pulled) expect(Math.abs(station(path, s.engine) - station(path, s.wagon) - COUPLING)).toBeLessThan(0.01);
+    // And it ends where the state has it, straight, with the shunter home.
+    expect(w.position).toMatchObject(stands(to, "w"));
+    expect(w.rotation.y).toBe(0);
+    expect(engine.position).toMatchObject(from.tracks[0]!.park!);
+  });
+
+  test("a bead that left runs out past the buffer along the path with the shunter before it, and is gone", () => {
+    const from = at(spots, bead("w", "one"));
+    const path = from.tracks[0]!.path!;
+    const end = path.at(-1)!;
+    const stock = new Stock(from, kit);
+    const [engine, w] = [shunter(stock), wagon(stock, "w")];
+    stock.show(at(spots), { tween: true, left: new Set(["w"]) });
+    // The rail runs on past its end, along its last segment.
+    const rail = [...path, { x: end.x + RUN_OUT + COUPLING + 1, z: end.z }];
+    const seen = run(stock, () => ({ wagon: pose(w), engine: pose(engine) }));
+    for (const s of seen) {
+      expect(off(s.wagon, rail)).toBeLessThan(0.01);
+      expect(off(s.engine, rail)).toBeLessThan(0.01);
+    }
+    expect(Math.max(...seen.map((s) => s.wagon.x))).toBeCloseTo(end.x + RUN_OUT, 0);
+    expect(Math.max(...seen.map((s) => s.engine.x))).toBeGreaterThan(end.x + RUN_OUT);
+    expect(stock.root.children).not.toContain(w);
+    expect(engine.position).toMatchObject(from.tracks[0]!.park!);
+  });
+
+  test("a track laid another way starts again: its shunter is at its new park, and a bead stands where the new layout has it", () => {
+    const [was, now] = [at(spots, bead("w", "two")), at({ ...spots, "pier/default/two": { x: -12, z: 42 } }, bead("w", "two"))];
+    const stock = new Stock(was, kit);
+    stock.show(now, { tween: false });
+    expect(wagon(stock, "w").position).toMatchObject(stands(now, "w"));
+    expect(shunter(stock).position).toMatchObject(now.tracks[0]!.park!);
+    expect(stock.tick(0.1)).toBe(false);
+    // Taken round the new loop: still on its rails.
+    const path = now.tracks[0]!.path!;
+    stock.show(at({ ...spots, "pier/default/two": { x: -12, z: 42 } }, bead("w", "three")), { tween: true });
+    for (const s of run(stock, () => pose(wagon(stock, "w")))) expect(off(s, path)).toBeLessThan(0.01);
   });
 });
 

@@ -22,6 +22,8 @@ export const STRIDE_MAX = 2.5;
 export const RUN_OUT = 9;
 // Two places on a rail nearer than this are one place.
 const NEAR = 0.1;
+// Two lengths of a path nearer than this are one: what rounding leaves.
+const SAME = 1e-9;
 // A peer's goods are a journey, not a hop: the seconds their way takes at
 // 1x, and the least at any speed of the replay.
 export const GOODS_SECONDS = 4;
@@ -36,13 +38,19 @@ export const GOODS_STAND = 0.5;
 // A place a wagon stands at.
 export interface Stop {
   at: Point;
-  // The z of its track's main line, and where that line ends.
+  // The z of its track's main line, and where that line ends. On a placed
+  // track, the z of its own platform's rail: the rows of one track differ.
   line: number;
   end: number;
   // Where the line's rail begins, when that is before its first platform.
   head?: number;
   // On a siding: the left end of the stub, where the points lead in.
   mouth?: Point;
+  // On a placed track (pieces.ts): the way its main line runs, the one array
+  // for all its stops. A way between two of them is along it and nowhere
+  // else: the line, the return line and the points are those of a track laid
+  // in a row.
+  path?: Point[];
 }
 
 // An S-curve from one straight to another: a cubic bezier with its tangents
@@ -119,8 +127,15 @@ function blocked(line: number, a: number, b: number, standing: readonly Point[])
 // the points is under the wagon that stands before them. Off the single
 // track and onto the return line, and back, is over the headshunt's points.
 // Two stops on different tracks have no rail between them and are joined
-// straight.
+// straight. On a placed track there is one rail, its path: the way between two
+// of its stops is the stretch of the path between them, forward or back, with
+// no return line to run round on, whatever stands, and an engine alone goes
+// the same way.
 export function route(from: Stop, to: Stop, standing: readonly Point[] = [], alone = false): Point[] {
+  if (from.path || to.path) {
+    const path = from.path;
+    return path && path === to.path ? stretch(path, station(path, from.at), station(path, to.at)) : [from.at, to.at];
+  }
   if (from.line !== to.line) return [from.at, to.at];
   if (from.mouth && to.mouth && from.mouth.x === to.mouth.x) return [from.at, to.at];
   if (alone && (from.mouth || to.mouth)) {
@@ -176,8 +191,10 @@ export function route(from: Stop, to: Stop, standing: readonly Point[] = [], alo
   return [from.at, ...out, ...over, ...into, to.at];
 }
 
-// Out of the picture: along the main line, past the buffer at its end.
+// Out of the picture: along the main line, past the buffer at its end. On a
+// path, to its end and on along the heading of its last segment.
 export function exit(from: Stop): Point[] {
+  if (from.path) return stretch(from.path, station(from.path, from.at), measure(from.path) + RUN_OUT);
   return [from.at, ...points(from), { x: Math.max(from.end, from.at.x) + RUN_OUT, z: from.line }];
 }
 
@@ -227,28 +244,104 @@ export function brake(t: number): number {
 export interface Pose extends Point {
   // The turn about the vertical that lays a model along the way, as
   // scene.ts turns its rails: 0 is along x. A wagon running back is not
-  // turned round, so the angle stays within a quarter turn.
+  // turned round: the first segment's angle is within a quarter turn, and
+  // each after it is the one of its two ways along the rail that is nearer
+  // the last's, so the angle never jumps by a half turn.
   angle: number;
 }
 
 // Where a thing is after part of the way, 0 to 1 by length.
-export function along(path: Point[], part: number): Pose {
+export function along(path: Point[], part: number, facing?: number): Pose {
   const first = path[0] ?? { x: 0, z: 0 };
   let left = Math.min(1, Math.max(0, part)) * measure(path);
-  let pose: Pose = { ...first, angle: 0 };
+  let pose: Pose = { ...first, angle: facing ?? 0 };
+  let last = facing;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!;
     const b = path[i]!;
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     if (length === 0) continue;
     const forward = b.x >= a.x ? 1 : -1;
-    const angle = Math.atan2(-(b.z - a.z) * forward, (b.x - a.x) * forward);
+    const folded = Math.atan2(-(b.z - a.z) * forward, (b.x - a.x) * forward);
+    // Folded into a quarter turn either side of x, a rail that runs back
+    // along a turn would be seen from the other end: a loop's leftward stretch
+    // turns the model to face backwards. The angle goes on from the last one
+    // instead, a half turn off the folded one where that is nearer. A corner
+    // of exactly a quarter turn is no nearer either way: the folded one, as
+    // the way's first, and not one that turns the model round on the next.
+    const off = last === undefined ? 0 : (last - folded) / Math.PI;
+    const halves = Math.sign(off) * Math.ceil(Math.abs(off) - 0.5 - SAME);
+    const angle = halves === 0 ? folded : folded + halves * Math.PI;
+    last = angle;
     const t = Math.min(1, left / length);
     pose = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, angle };
     if (left <= length) break;
     left -= length;
   }
   return pose;
+}
+
+// The segments of a path that have a length, each with the length of the path
+// before it.
+function segments(path: Point[]): { a: Point; b: Point; length: number; start: number }[] {
+  const out: { a: Point; b: Point; length: number; start: number }[] = [];
+  let start = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    if (length === 0) continue;
+    out.push({ a, b, length, start });
+    start += length;
+  }
+  return out;
+}
+
+// Where a place is on a path: the length of the path up to the point of it
+// nearest the place. The path runs straight on past both its ends, as a wagon
+// that leaves does past the buffer, so a place out there has its length too.
+export function station(path: Point[], p: Point): number {
+  const parts = segments(path);
+  let near = Infinity;
+  let at = 0;
+  parts.forEach(({ a, b, length, start }, i) => {
+    const t = ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / (length * length);
+    const held = Math.min(i === parts.length - 1 ? Infinity : 1, Math.max(i === 0 ? -Infinity : 0, t));
+    const off = Math.hypot(p.x - (a.x + (b.x - a.x) * held), p.z - (a.z + (b.z - a.z) * held));
+    if (off < near) {
+      near = off;
+      at = start + held * length;
+    }
+  });
+  return at;
+}
+
+// The pose after a length of a path, which runs straight on past its ends as
+// in station.
+export function point(path: Point[], s: number): Pose {
+  const total = measure(path);
+  if (s >= 0 && s <= total) return along(path, total > 0 ? s / total : 0);
+  const parts = segments(path);
+  const end = parts[s < 0 ? 0 : parts.length - 1];
+  if (end === undefined) return along(path, 0);
+  const t = (s - end.start) / end.length;
+  return { ...along(path, s < 0 ? 0 : 1), x: end.a.x + (end.b.x - end.a.x) * t, z: end.a.z + (end.b.z - end.a.z) * t };
+}
+
+// The way between two lengths of a path: its points between them, both ends
+// included, from the first to the second, so back along it where the second
+// is the less. A point of the path at an end is not said twice.
+export function stretch(path: Point[], a: number, b: number): Point[] {
+  const [near, far] = a <= b ? [a, b] : [b, a];
+  const way: Point[] = [point(path, near)];
+  let run = 0;
+  path.forEach((p, i) => {
+    if (i > 0) run += Math.hypot(p.x - path[i - 1]!.x, p.z - path[i - 1]!.z);
+    if (run > near + SAME && run < far - SAME) way.push(p);
+  });
+  way.push(point(path, far));
+  const out = way.map(({ x, z }) => ({ x, z }));
+  return a <= b ? out : out.reverse();
 }
 
 // A figure's way from where it stands to where it goes: over the ground

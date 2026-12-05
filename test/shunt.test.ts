@@ -2,6 +2,10 @@ import { describe, expect, test } from "vitest";
 import { PEER_LENGTH, RETURN_Z, SIDING_Z, SLOT_PITCH, type Point } from "../src/layout";
 import { goods, goodsSeconds, GOODS_END, GOODS_STAND, RUN_OUT, TWEEN_MAX, TWEEN_MIN, type Pose, type Stop } from "../src/motion";
 import { ahead, BACKLOG, consist, coupled, COUPLING, freight, hauling, legSeconds, RELEASE, Shunter, shunting, type Leg, type Order } from "../src/shunt";
+import { HEADSHUNT } from "../src/layout";
+import { along, measure, station } from "../src/motion";
+import { through, TURN_RADIUS } from "../src/pieces";
+import { coord, moved, type Haul } from "../src/shunt";
 
 // A track along z = 10 from its headshunt at x = -12 to its buffer at 54:
 // platforms a stage's pitch apart from x = 0, the third (24) a siding.
@@ -264,6 +268,55 @@ describe("a shunter's queue", () => {
     expect(yard.shunter.pose().engine).toMatchObject({ x: here.x, z: here.z });
     yard.run();
     expect(yard.legs).toEqual(["fetch", "pull", "release", "return", "fetch", "pull", "release", "return"]);
+
+    // On a placed track the new fetch begins with the shunter's facing on its
+    // way home, even when the first segment is folded to the other direction.
+    const middles = [{ x: 0, z: 12 }, { x: 0, z: 36 }, { x: 12, z: 36 }];
+    const path = through(middles, HEADSHUNT);
+    const end = path.at(-1)!;
+    const placed = (platform: number): Stop => {
+      const { x, z } = middles[platform]!;
+      return { at: { x: x + SLOT_PITCH, z }, line: z, end: end.x, head: path[0]!.x, path };
+    };
+    const home: Stop = { at: { x: -10, z: 12 }, line: 12, end: end.x, head: path[0]!.x, path };
+    const onTrack = new Shunter(home, shunting);
+    const [one, two, three] = [placed(0), placed(1), placed(2)];
+    onTrack.stand(new Map([["one", one.at], ["two", two.at], ["three", three.at]]));
+    onTrack.take({ key: "first", wagons: [{ key: "one", from: one, to: two }], speed: 1, close: [] });
+    let before: number | undefined;
+    for (let n = 0; n < 10000 && onTrack.busy; n++) {
+      onTrack.tick(0.01);
+      const pose = onTrack.pose();
+      if (pose.leg !== "return" || pose.engine.angle > -2.8) continue;
+      before = pose.engine.angle;
+      onTrack.take({ key: "second", wagons: [{ key: "three", from: three, to: two }], speed: 1, close: [] });
+      onTrack.tick(0);
+      expect(Math.abs(onTrack.pose().engine.angle - before)).toBeLessThan(0.5);
+      break;
+    }
+    expect(before).toBeDefined();
+
+    // A release on a curve keeps the heading of the pull that just ended.
+    const place = (s: number): Stop => {
+      const { x, z } = along(path, s / measure(path));
+      return { at: { x, z }, line: z, end: end.x, head: path[0]!.x, path };
+    };
+    const curved = new Shunter(home, shunting);
+    const from = place(25);
+    const to = place(35);
+    curved.stand(new Map([["curved", from.at]]));
+    curved.take({ key: "curve", wagons: [{ key: "curved", from, to }], speed: 1, close: [] });
+    let pulledAngle: number | undefined;
+    for (let n = 0; n < 10000 && curved.busy; n++) {
+      curved.tick(0.01);
+      const pose = curved.pose();
+      if (pose.leg === "pull") pulledAngle = pose.engine.angle;
+      if (pose.leg === "release") {
+        expect(pulledAngle).toBeDefined();
+        expect(Math.abs(pose.engine.angle - pulledAngle!)).toBeLessThan(0.5);
+        break;
+      }
+    }
   });
 
   test("a place is kept by the order that will pull its wagon away, and a wagon that closes up into it stands until then", () => {
@@ -521,6 +574,175 @@ describe("any yard, any move", () => {
       yard.clear();
       for (const [key, stop] of yard.state) expect(yard.seen.get(key), key).toMatchObject(stop.at);
       expect(yard.seen.size).toBe(yard.state.size);
+    }
+  });
+});
+
+describe("a shunter on a placed track", () => {
+  // Three platforms: one at the top, two 24 below it with a loop between (a
+  // half circle to the right, back along x, down, and a turn into two's
+  // entry), three a pitch on from two. The headshunt is before one.
+  const middles = [{ x: 0, z: 12 }, { x: 0, z: 36 }, { x: 12, z: 36 }];
+  const path = through(middles, HEADSHUNT);
+  const end = path.at(-1)!;
+  // A wagon's place at a platform: the first at the front.
+  const slot = (platform: number, s: number): Stop => {
+    const { x, z } = middles[platform]!;
+    return { at: { x: x + SLOT_PITCH - s * SLOT_PITCH, z }, line: z, end: end.x, head: path[0]!.x, path };
+  };
+  const park: Stop = { at: { x: -10, z: 12 }, line: 12, end: end.x, head: path[0]!.x, path };
+  // How far a point is from a line of points.
+  const off = (p: Point, of: Point[] = path) =>
+    Math.min(
+      ...of.slice(1).map((b, i) => {
+        const a = of[i]!;
+        const t = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2)));
+        return Math.hypot(p.x - (a.x + (b.x - a.x) * t), p.z - (a.z + (b.z - a.z) * t));
+      }),
+    );
+  // The track's rail runs on past its buffer, out of the picture.
+  const rail = [...path, { x: end.x + RUN_OUT + COUPLING + 1, z: end.z }];
+
+  // What one order does, tick by tick: the engine and the wagons' poses, and which leg.
+  interface Seen {
+    engine: Pose;
+    wagons: Pose[];
+    leg: Leg | undefined;
+  }
+  const drive = (wagons: Haul[], each?: (seen: Seen) => void) => {
+    const shunter = new Shunter(park, shunting);
+    shunter.stand(new Map(wagons.map((h) => [h.key, h.from.at])));
+    shunter.take({ key: "order", wagons, speed: 1, close: [] });
+    const legs: Leg[] = [];
+    const pulling: Seen[] = [];
+    for (let n = 0; shunter.busy; n++) {
+      shunter.tick(0.01);
+      const { engine, wagons: at, leg } = shunter.pose();
+      const seen = { engine, wagons: at.map((w) => w.pose), leg };
+      if (leg && leg !== legs.at(-1)) legs.push(leg);
+      if (leg === "pull") pulling.push(seen);
+      each?.(seen);
+      if (n > 1e5) throw new Error("the shunter never came home");
+    }
+    return { legs, pulling };
+  };
+  // Ten points of a pull, from its first sample to its last.
+  const tenth = <T>(of: T[]): T[] => Array.from({ length: 10 }, (_, k) => of[Math.round((k * (of.length - 1)) / 9)]!);
+  // Everything stays on the rail, and the engine never swings round at a turn.
+  const onRail = (rails: Point[]) => {
+    let angle: number | undefined;
+    return ({ engine, wagons }: Seen) => {
+      for (const p of [engine, ...wagons]) expect(off(p, rails), JSON.stringify(p)).toBeLessThan(0.01);
+      if (angle !== undefined) expect(Math.abs(engine.angle - angle)).toBeLessThan(0.5);
+      angle = engine.angle;
+    };
+  };
+
+  test("a place along the track is a length of its path, and the stop at one is where the path is", () => {
+    const stop = slot(0, 0);
+    for (const c of [-3, 0, 5, 30, measure(path), measure(path) + 4]) expect(coord(moved(stop, c))).toBeCloseTo(c, 6);
+    expect(moved(stop, 7).path).toBe(path);
+    // Not by x: round the loop the way turns back along it.
+    expect(coord(slot(1, 0)) - coord(slot(0, 0))).toBeGreaterThan(50);
+    expect(slot(1, 0).at.x).toBe(slot(0, 0).at.x);
+    // Off a path it is x on the stop's own line.
+    expect(coord(main(7))).toBe(7);
+    expect(moved(main(7), 12)).toEqual(main(12));
+  });
+
+  test("the place before a wagon is a coupling on along the path, by length and not by chord, whatever stands", () => {
+    const stop = { ...slot(0, 0), at: { x: 5, z: 12 } };
+    for (const way of [1, -1] as const) {
+      const place = ahead(stop, way, [stop.at, { x: 5 + way * COUPLING, z: 12 }]);
+      expect(place.path).toBe(path);
+      expect(coord(place) - coord(stop)).toBeCloseTo(way * COUPLING, 6);
+      expect(off(place.at)).toBeLessThan(1e-6);
+    }
+    // From the end of the piece into the turn, a coupling of arc is the chord a turn's radius gives, a little less.
+    const into = ahead({ ...stop, at: { x: 6, z: 12 } }, 1, []).at;
+    expect(Math.hypot(into.x - 6, into.z - 12)).toBeCloseTo(2 * TURN_RADIUS * Math.sin(COUPLING / (2 * TURN_RADIUS)), 2);
+    expect(COUPLING - Math.hypot(into.x - 6, into.z - 12)).toBeGreaterThan(0.04);
+  });
+
+  test("round the loop to the next platform, the engine is a coupling ahead of the wagon by length, all along the rail", () => {
+    const { legs, pulling } = drive([{ key: "w", from: slot(0, 0), to: slot(1, 0) }], (seen) => onRail(path)(seen));
+    expect(legs).toEqual(["fetch", "pull", "release", "return"]);
+    expect(pulling.length).toBeGreaterThan(50);
+    for (const { engine, wagons } of tenth(pulling)) expect(Math.abs(station(path, engine) - station(path, wagons[0]!) - COUPLING)).toBeLessThan(0.01);
+    // It faces back along x on the loop's leftward stretch, and the wagon with it.
+    expect(Math.min(...pulling.map((p) => p.engine.angle))).toBeLessThan(-3);
+    expect(Math.min(...pulling.map((p) => p.wagons[0]!.angle))).toBeLessThan(-3);
+  });
+
+  test("back round the loop it is the same way round: the engine before the wagon, towards where it goes", () => {
+    const { legs, pulling } = drive([{ key: "w", from: slot(1, 0), to: slot(0, 0) }], onRail(path));
+    expect(legs).toEqual(["fetch", "pull", "release", "return"]);
+    for (const { engine, wagons } of tenth(pulling)) expect(Math.abs(station(path, wagons[0]!) - station(path, engine) - COUPLING)).toBeLessThan(0.01);
+  });
+
+  test("a consist is coupled all the way round: the wagons a coupling apart, the engine before the first", () => {
+    const keys = ["a", "b"];
+    const { pulling } = drive(keys.map((key, i) => ({ key, from: slot(0, i), to: slot(1, i) })), onRail(path));
+    expect(pulling.length).toBeGreaterThan(50);
+    // From the left, as the shunter has them: the first is the last of the consist, the last the one in front.
+    for (const { engine, wagons } of tenth(pulling)) {
+      const [rear, front] = wagons.map((w) => station(path, w));
+      expect(Math.abs(station(path, engine) - front! - COUPLING)).toBeLessThan(0.01);
+      expect(Math.abs(front! - rear! - COUPLING)).toBeLessThan(0.01);
+    }
+  });
+
+  test("out past the buffer from the top of the track: through the loop and on past the path's end along its last segment", () => {
+    let far = 0;
+    const { legs, pulling } = drive([{ key: "w", from: slot(0, 0) }], (seen) => {
+      onRail(rail)(seen);
+      far = Math.max(far, ...seen.wagons.map((w) => w.x));
+    });
+    expect(legs).toEqual(["fetch", "pull", "release", "return"]);
+    // The last of the pull a tick sees is a hair short of its end: the way eases in.
+    expect(far).toBeCloseTo(end.x + RUN_OUT, 1);
+    const last = pulling.at(-1)!;
+    expect(last.wagons[0]!.z).toBeCloseTo(end.z, 6);
+    expect(last.engine.x - last.wagons[0]!.x).toBeCloseTo(COUPLING, 2);
+    for (const { engine, wagons } of tenth(pulling)) expect(Math.abs(station(rail, engine) - station(rail, wagons[0]!) - COUPLING)).toBeLessThan(0.01);
+  });
+
+  test("any moves on the track: on the rail all the way, a coupling ahead on every pull, every order let go of and the shunter home", () => {
+    const dice = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+    for (let seed = 1; seed <= 3; seed++) {
+      const random = dice(seed);
+      const places = [0, 1, 2].flatMap((p) => [0, 1, 2].map((s) => slot(p, s)));
+      const state = new Map<string, Stop>();
+      for (const key of ["a", "b", "c"]) state.set(key, places.splice(Math.floor(random() * places.length), 1)[0]!);
+      const shunter = new Shunter(park, shunting);
+      const told = () => shunter.stand(new Map([...state].map(([key, stop]) => [key, stop.at])));
+      told();
+      const check = onRail(rail);
+      const pulls: Seen[] = [];
+      const released: string[] = [];
+      const moves: string[] = [];
+      for (let move = 0; move < 5; move++) {
+        const key = [...state.keys()][Math.floor(random() * state.size)]!;
+        const from = state.get(key)!;
+        const to = places.splice(Math.floor(random() * places.length), 1)[0]!;
+        places.push(from);
+        state.set(key, to);
+        told();
+        shunter.take({ key: `${key}${move}`, wagons: [{ key, from, to }], speed: 1, close: [] });
+        moves.push(`${key}${move}`);
+        for (let n = 0; shunter.busy; n++) {
+          released.push(...shunter.tick(0.01).map((o) => o.key));
+          const { engine, wagons, leg } = shunter.pose();
+          const seen = { engine, wagons: wagons.map((w) => w.pose), leg };
+          check(seen);
+          if (leg === "pull") pulls.push(seen);
+          if (n > 1e5) throw new Error("the shunter never came home");
+        }
+        expect(shunter.at).toEqual(park);
+      }
+      expect(released).toEqual(moves);
+      expect(pulls.length).toBeGreaterThan(0);
+      for (const { engine, wagons } of pulls) expect(Math.abs(Math.abs(station(rail, engine) - station(rail, wagons[0]!)) - COUPLING)).toBeLessThan(0.01);
     }
   });
 });

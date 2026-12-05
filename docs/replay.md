@@ -33,12 +33,16 @@ wagon if one waits. The shunter is always before the wagon the way they go.
 It is on the main line where that is free and on the return line beside
 it where a wagon stands or the rail ends, and where the way turns back
 (out of a siding and on up the line) it runs round the wagon. It is never turned
-round, and it is never drawn on a wagon. A job is about three seconds at
-1x, a second at 10x and more. A shunter takes three jobs in order. With
-more than three before it, and on a scrub, the wagons stand at once where
-the state has them and the shunter is parked. A train moves as one job, its
-wagons coupled. Wagons behind the one that left close up when it has been
-pulled away. A figure works on a wagon only once it stands. A
+round, and it is never drawn on a wagon. On a placed track (the sandbox's, once
+a stage is put somewhere else) there is one rail, its path: the shunter and its
+wagons run along it, round its loops and turns, turned with the rail, and with
+no return line to run round on the shunter goes through what stands on the line
+in its way. A job is about three seconds at 1x, a second at 10x and more. A
+shunter takes three jobs in order. With more than three before it, and on a
+scrub, the wagons stand at once where the state has them and the shunter is
+parked. A train moves as one job, its wagons coupled. Wagons behind the one
+that left close up when it has been pulled away. A figure works on a wagon only
+once it stands. A
 group has a building beside a platform it is routed to: people a station, a
 group whose sessions are scripts a works, at each of their platforms. A
 group that runs sessions in panes is a crew, and has one building on each

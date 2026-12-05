@@ -238,7 +238,11 @@
   grows at its end. `src/motion.ts`: the way a wagon takes between two
   places, and how long it takes (a second at most, at any speed; a peer's goods four at
 1x and never under two), a figure's way between its place and its wagon, how
-  long it takes at a speed of the replay, and what it does there.
+  long it takes at a speed of the replay, and what it does there. On a placed
+  track a stop holds the track's `path`, and the way between two of its stops
+  is the stretch of it between them (`stretch`, by `station`, a place's length
+  along the path, and `point`, the pose at a length), forward or back; `along`
+  turns a pose with the rail round a turn and never by a half circle.
 - `src/sound.ts`: which sound an event is (`cueOf`), and the three sounds,
   made with the Web Audio API when they are asked for: no file is played.
 - `src/shunt.ts`: the shunters, pure as `motion.ts` is. An engine is
@@ -252,7 +256,10 @@
   lying over it. The points are S-curves (`curve` in `motion.ts`), each
   rail swept along the bezier and run on as waypoints. Their sleepers are
   the straights' sleepers: one box, laid by `sleepers` in `src/scene.ts`,
-  `SLEEPER_THICK` thick and `SLEEPER_SPACING` apart by arc length.
+  `SLEEPER_THICK` thick and `SLEEPER_SPACING` apart by arc length. On a placed
+  track a place along it is a length of its `path` (`coord`, `moved`) and not
+  x, which a loop turns back: the shunter is a coupling before its wagons
+  along the rail, and there is no return line to run round them on.
 - `src/scene.ts` draws a layout: `draw` what stands still, `refuel` the coal
   in the silos' indicators from a quota, `Stock` the wagons
   and figures, which it moves from one state to the next, each figure with a

@@ -60,7 +60,7 @@ import {
 } from "./motion";
 import { building, fault, iron, lamp, liveried, paint, smoke, tinted, weathering, type Accent, type Tone } from "./palette";
 import { stretches } from "./pieces";
-import { consist, freight, hauling, keeps, Shunter, shunting, type Haul, type Order, type Plan } from "./shunt";
+import { consist, coord, freight, hauling, keeps, Shunter, shunting, type Haul, type Order, type Plan } from "./shunt";
 import { SNOW, type Theme } from "./theme";
 import type { Allowance, Bead, Provider, Quota } from "./yard";
 
@@ -969,6 +969,8 @@ export class Stock {
   private readonly leaving = new Set<Mover>();
   // The shunters: a track's by its key, a peer's line's by its key and way.
   private readonly engines = new Map<string, Engine>();
+  // The path of each placed track, by its key, as the stops hold it.
+  private rails = new Map<string, Point[]>();
   private readonly parting = new Map<string, Parting>();
   // The goods sent so far: each has a key of its own.
   private sent = 0;
@@ -1011,7 +1013,8 @@ export class Stock {
     this.show(l, { tween: false });
   }
 
-  show(l: Layout, how: Show) {
+  show(made: Layout, how: Show) {
+    const l = this.railed(made);
     this.layout = l;
     // The lit wire is as long as the slate one draw laid from this layout.
     const wire = l.wire;
@@ -1045,12 +1048,16 @@ export class Stock {
       const platform = platforms.get(v.platform);
       const track = platform && tracks.get(`${platform.depot}/${platform.flow}`);
       const mouth = sidings.get(v.platform)?.at;
+      // On a placed track its line is the rail of its own platform, the rows
+      // of a track differ, and its way is the track's path.
+      const path = track?.path;
       const stop: Stop = {
         at: v.at,
-        line: track?.at.z ?? v.at.z,
+        line: path !== undefined && platform ? platform.front.z : (track?.at.z ?? v.at.z),
         end: track ? track.at.x + track.length : v.at.x,
         ...(track ? { head: track.at.x - HEADSHUNT } : {}),
         ...(mouth !== undefined ? { mouth } : {}),
+        ...(path !== undefined ? { path } : {}),
       };
       const on = track?.key ?? "";
       let wagon = this.wagons.get(v.key);
@@ -1118,7 +1125,7 @@ export class Stock {
       // Those furthest up the line first: they make room for the ones behind.
       const orders = [...(asked.get(track) ?? [])]
         .map(([key, wagons]): Order => ({ key, wagons, speed: how.speed ?? 1, close: [] }))
-        .sort((a, b) => b.wagons[0]!.from.at.x - a.wagons[0]!.from.at.x);
+        .sort((a, b) => coord(b.wagons[0]!.from) - coord(a.wagons[0]!.from));
       // A wagon that closes up into the place of one that waits for the
       // shunter waits with it, and so does the one behind it; any other
       // rolls at once, as one that makes room for a wagon on its way in.
@@ -1382,6 +1389,25 @@ export class Stock {
     return bead !== undefined && [...this.engines.values()].some((e) => e.queue.holds(bead));
   }
 
+  // The layout with each placed track's path the array this held for it, for
+  // as long as the track is laid the same. A way along a path is between stops
+  // that hold the same array (motion.ts route), and a layout lays its paths
+  // anew every time: a wagon's old stop and its new one would be two tracks,
+  // and it would cross the ground. A track laid another way has its new path.
+  private railed(l: Layout): Layout {
+    const held = new Map<string, Point[]>();
+    const tracks = l.tracks.map((t) => {
+      const path = t.path;
+      if (path === undefined) return t;
+      const was = this.rails.get(t.key);
+      const same = was !== undefined && was.length === path.length && was.every((p, i) => p.x === path[i]!.x && p.z === path[i]!.z);
+      held.set(t.key, same ? was : path);
+      return same && was !== path ? { ...t, path: was } : t;
+    });
+    this.rails = held;
+    return tracks.every((t, i) => t === l.tracks[i]) ? l : { ...l, tracks };
+  }
+
   // A shunter for every track, and two locomotives for every peer's line:
   // its own for goods out, and the peer's engine that brings goods in. The
   // two are alike, and told apart by their way. One whose track or line is
@@ -1390,7 +1416,7 @@ export class Stock {
     const wanted = new Map<string, { park: Stop; plan: Plan; part: Part; guest: boolean; made: string }>();
     for (const t of l.tracks) {
       if (!t.park) continue;
-      const park = { at: t.park, line: t.at.z, end: t.at.x + t.length, head: t.at.x - HEADSHUNT };
+      const park = { at: t.park, line: t.at.z, end: t.at.x + t.length, head: t.at.x - HEADSHUNT, ...(t.path !== undefined ? { path: t.path } : {}) };
       wanted.set(t.key, { park, plan: shunting, part: "shunter", guest: false, made: JSON.stringify(park) });
     }
     const edge = l.wire.at.x + l.wire.length;

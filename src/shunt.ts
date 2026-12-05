@@ -15,10 +15,12 @@ import {
   goodsSeconds,
   GOODS_STAND,
   measure,
+  point,
   pull,
   route,
   RUN_OUT,
   seconds,
+  station,
   TWEEN_MIN,
   type Pose,
   type Stop,
@@ -74,7 +76,8 @@ export interface Step {
   wagons: { key: string; path: Point[] }[];
   // On a track's pull: which wagon it is coupled to, and which way they go.
   // It is on its way where that is a coupling ahead of the wagon along the
-  // track, whatever the two ways' lengths.
+  // track, whatever the two ways' lengths. On a placed track the ways are
+  // as long as each other, a coupling apart along its path.
   coupled?: { to: number; way: 1 | -1 };
   // Where the shunter stands after it.
   to: Stop;
@@ -129,9 +132,35 @@ function fouls(path: Point[], standing: readonly Point[]): boolean {
   return false;
 }
 
+// Where a stop is along its track: x on a track laid in a row, the length of
+// the path up to it on a placed track, where a loop turns x back.
+export function coord(stop: Stop): number {
+  return stop.path ? station(stop.path, stop.at) : stop.at.x;
+}
+
+// The stop at a place along its track, as coord says it: on its line, x being
+// the place, or the path's point there. Past the path's end the path runs on.
+export function moved(stop: Stop, c: number): Stop {
+  if (!stop.path) return { ...stop, at: { x: c, z: stop.at.z } };
+  const { x, z } = point(stop.path, c);
+  return { ...stop, at: { x, z } };
+}
+
+// Where a track's rail ends along it: the buffer.
+function buffer(stop: Stop): number {
+  return stop.path ? measure(stop.path) : stop.end;
+}
+
+// The place a coupling on along a placed track's path: there is one rail, and
+// no return line to step aside to.
+function onward(stop: Stop, way: 1 | -1): Stop {
+  return moved(stop, coord(stop) + way * COUPLING);
+}
+
 // The place beside a stop's line, a coupling ahead of it: on the return
-// line, where nothing stands.
+// line, where nothing stands. On a placed track, on its rail.
 function beside(stop: Stop, way: 1 | -1): Stop {
+  if (stop.path) return onward(stop, way);
   const { mouth: _, ...line } = stop;
   return { ...line, at: { x: stop.at.x + way * COUPLING, z: stop.line + RETURN_Z } };
 }
@@ -140,8 +169,10 @@ function beside(stop: Stop, way: 1 | -1): Stop {
 // where there is rail, nothing stands, and an engine gets on and off it
 // clear of what stands around; else beside it on the return line, level
 // with that place. Towards a siding's buffer it is always beside: an engine
-// before its wagons there would never get out.
+// before its wagons there would never get out. On a placed track it is always
+// on the rail, a coupling on along its path.
 export function ahead(stop: Stop, way: 1 | -1, standing: readonly Point[]): Stop {
+  if (stop.path) return onward(stop, way);
   const at = { x: stop.at.x + way * COUPLING, z: stop.at.z };
   if (!stop.mouth && stop.at.z !== stop.line) return { ...stop, at };
   const z = stop.line + RETURN_Z;
@@ -172,6 +203,18 @@ function level(path: Point[], x: number): Pose {
   return along(path, 0);
 }
 
+// Where the shunter is on a pull, with the lead wagon it is coupled to at a
+// pose a part of the way along its own. Along a track in a row, level with it
+// by x, a coupling ahead. On a placed track by length, since x turns back on a
+// loop: its way is laid a coupling on along the path, so it is as far along it
+// as the wagon is along its own, and past the wagon's way's end it runs on
+// along the rail for the last coupling.
+function engineAt(step: Step, coupled: { to: number; way: 1 | -1 }, lead: Pose, part: number, facing?: number): Pose {
+  if (!step.to.path) return level(step.engine, lead.x + coupled.way * COUPLING);
+  const run = measure(step.engine);
+  return along(step.engine, run > 0 ? (part * measure(step.wagons[coupled.to]!.path)) / run : 0, facing);
+}
+
 // Where a way along a track turns back: the index of that point, or none.
 function turning(path: Point[]): number {
   let way = 0;
@@ -194,21 +237,23 @@ function job(order: Order, at: Stop, standing: ReadonlyMap<string, Point>): Step
   const all = [...standing.values()];
   const others = [...standing].filter(([key]) => !own.has(key)).map(([, p]) => p);
   // From the left: the last is the one in front on the way up the line.
-  const hauls = [...order.wagons].sort((a, b) => a.from.at.x - b.from.at.x);
+  const hauls = [...order.wagons].sort((a, b) => coord(a.from) - coord(b.from));
   const front = hauls.at(-1);
   if (!front) return [];
-  const behind = (h: Haul) => front.from.at.x - h.from.at.x;
+  const behind = (h: Haul) => coord(front.from) - coord(h.from);
   const { mouth: _, ...line } = front.from;
-  const out = Math.max(front.from.end, front.from.at.x) + RUN_OUT;
+  const out = Math.max(buffer(front.from), coord(front.from)) + RUN_OUT;
   // On its way out a consist has no end of the line before it: the shunter
   // stands before it over the buffer, and goes first.
   const from = hauls.map((h) => (h.to ? h.from : { ...h.from, end: Infinity }));
-  const to = hauls.map((h) => h.to ?? { ...line, end: Infinity, at: { x: out - behind(h), z: line.line } });
+  const main = { ...line, at: { x: line.at.x, z: line.line } };
+  const to = hauls.map((h) => h.to ?? { ...moved(main, out - behind(h)), end: Infinity });
 
   // The ways of the pull: one, or two where the first wagon's way turns
   // back. There the consist stands on the line, its front where the turn is.
+  // A way on a placed track is one stretch of its path and goes the one way.
   const whole = route(from.at(-1)!, to.at(-1)!, others);
-  const turn = whole[turning(whole)];
+  const turn = front.from.path ? undefined : whole[turning(whole)];
   const middle = turn && hauls.map((h) => ({ ...line, at: { x: turn.x - behind(h), z: turn.z } }));
   const pulls = middle ? [[from, middle], [middle, to]] : [[from, to]];
 
@@ -217,23 +262,24 @@ function job(order: Order, at: Stop, standing: ReadonlyMap<string, Point>): Step
   // Alone to a place, the consist standing where it is: straight on its
   // rail, also where its last way came over the points. Where the line
   // would take it over a wagon, it goes over the return line all the way, as
-  // if one stood on the line between.
+  // if one stood on the line between. On a placed track there is no return
+  // line, and the way is the same whatever stands: it is not looked at.
   const light = (leg: Leg, place: Stop, among: Point[], stand: Stop[]) => {
     const between = { x: (engine.at.x + place.at.x) / 2, z: engine.line };
     const direct = route(engine, place, among, true);
-    const path = fouls(direct, among) ? route(engine, place, [...among, between], true) : direct;
+    const path = !engine.path && fouls(direct, among) ? route(engine, place, [...among, between], true) : direct;
     const wagons = hauls.map((h, i) => ({ key: h.key, path: [stand[i]!.at] }));
     if (measure(path) > 0) steps.push({ leg, seconds: legSeconds(measure(path), order.speed), ease, engine: path, wagons, to: place });
     engine = place;
   };
   pulls.forEach(([a, b], n) => {
-    const way = b!.at(-1)!.at.x < a!.at(-1)!.at.x ? -1 : 1;
+    const way = coord(b!.at(-1)!) < coord(a!.at(-1)!) ? -1 : 1;
     const lead = way > 0 ? hauls.length - 1 : 0;
     // Before the consist on its rail at either end, where it gets from
     // the one place to the other clear of the wagons; else beside it.
     let start = ahead(a![lead]!, way, others);
     let end = ahead(b![lead]!, way, others);
-    if (fouls(route(start, end, others, true), others)) [start, end] = [beside(a![lead]!, way), beside(b![lead]!, way)];
+    if (!start.path && fouls(route(start, end, others, true), others)) [start, end] = [beside(a![lead]!, way), beside(b![lead]!, way)];
     light(n === 0 ? "fetch" : "round", start, n === 0 ? all : [...others, ...a!.map((s) => s.at)], a!);
     const wagons = hauls.map((h, i) => ({ key: h.key, path: route(a![i]!, b![i]!, others) }));
     steps.push({
@@ -350,6 +396,9 @@ export class Shunter {
   private steps: Step[] = [];
   private elapsed = 0;
   private speed = 1;
+  // A placed track's pose at the start of its next way, so its first segment
+  // follows the way the engine was already facing, across a step or an order.
+  private facing = 0;
   // Every wagon of its track, where the state has it.
   private stands: ReadonlyMap<string, Point> = new Map();
 
@@ -381,7 +430,8 @@ export class Shunter {
     this.waiting.push(order);
     if (this.waiting.length + (this.hand ? 1 : 0) > BACKLOG) return this.snap();
     if (this.steps[0]?.leg === "return") {
-      const { x, z } = this.pose().engine;
+      const { x, z, angle } = this.pose().engine;
+      this.facing = angle;
       this.at = { ...this.park, at: { x, z } };
       this.steps = [];
       this.elapsed = 0;
@@ -402,6 +452,7 @@ export class Shunter {
     this.steps = [];
     this.elapsed = 0;
     this.at = this.park;
+    this.facing = 0;
     return orders;
   }
 
@@ -451,6 +502,9 @@ export class Shunter {
         break;
       }
       left -= rest;
+      this.elapsed = step.seconds;
+      const facing = this.pose().engine.angle;
+      this.facing = step.leg === "return" ? 0 : facing;
       this.elapsed = 0;
       this.at = step.to;
       this.steps.shift();
@@ -468,7 +522,8 @@ export class Shunter {
     const part = step.ease(Math.min(1, this.elapsed / step.seconds));
     const wagons = step.wagons.map((w) => ({ key: w.key, pose: along(w.path, part) }));
     const lead = step.coupled && wagons[step.coupled.to];
-    const engine = step.coupled && lead ? level(step.engine, lead.pose.x + step.coupled.way * COUPLING) : along(step.engine, part);
+    const facing = step.to.path ? this.facing : undefined;
+    const engine = step.coupled && lead ? engineAt(step, step.coupled, lead.pose, part, facing) : along(step.engine, part, facing);
     return { engine, wagons, leg: step.leg };
   }
 }
