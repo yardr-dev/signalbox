@@ -88,13 +88,25 @@
   and the ways back it has. `between` says
   which two platforms of a track a place on the ground is between, from the
   layout's platform positions: near the track's centre line, between the
-  middles of the two, a siding left out.
+  middles of the two, a siding left out. On a placed track (`Track.path`)
+  the platforms are in the order the path runs through them, not the order
+  of x, which a loop reverses: a gap is shown in the middle, by length, of
+  the join between two, and `between` finds one within `REACH` of the join.
   `added` lists the platforms between a track's ends, the ones a visitor may
   rename or take off, and `platformAt` says which platform a place on the
   ground is on: over its slab, which is no part of the track between
   platforms. `pressed` says which mark a press on the page is on, a gap's
   plus or a platform's: a square of 48 CSS px round the mark, whatever the
-  zoom, and the nearer middle where two squares meet.
+  zoom, and the nearer middle where two squares meet. `placeAt` says whether
+  a platform can stand with its rail's middle at a spot, for the platform a
+  visitor drags: no other platform's slab within a unit of its own, the
+  pieces can join it to the platform before it and the one after, and its
+  piece, those joins and, for the first platform, its headshunt stay on its
+  board, in from its left edge and below its head, for a board grows right
+  and down only. A join may cross another track or pass under a platform.
+  `placeNear` looks outward from a spot, in rings of one step of the grid up
+  to 40, for the first spot `placeAt` accepts: where a stage added to a
+  placed track stands. `middleOf` is a platform's rail middle.
 - `src/line.ts`, pure, makes the track a visitor built into a yardr line, as
   `yardr docs lines` describes one. `lineOf(description)` reads the
   description's one depot and its flow `default`, and returns a map of paths to
@@ -172,8 +184,9 @@
   straight), two turns or more across and ahead (an S), four across and not
   ahead (a loop), and no other. `layout` takes where a page has put platforms
   (`placed`, by platform key) and lays the main line of such a flow through
-  them as `Track.path`, which `draw` lays as tiles and swept turns. No page
-  puts any yet, and a flow with a siding stage is laid as it was.
+  them as `Track.path`, which `draw` lays as tiles and swept turns. The
+  sandbox page puts them, as a visitor drags a stage; the yard page puts
+  none. A flow with a siding stage is laid as it was.
 - `src/kit.ts`: the models, behind `loadKit`, all Kenney's and CC0, each
   pack's subset with its licence in `public/kit/`: the Train Kit (rails,
   wagons, locomotives), City Kit Industrial in `city/` (the hut is
@@ -241,7 +254,10 @@
 - `src/scene.ts` draws a layout: `draw` what stands still, `refuel` the coal
   in the silos' indicators from a quota, `Stock` the wagons
   and figures, which it moves from one state to the next, each figure with a
-  mixer of its own: one clip at a time, faded into the next. `src/view.ts` is
+  mixer of its own: one clip at a time, faded into the next. `release` gives
+  back what a picture that is drawn again held on the graphics card, but for
+  the geometries the picture that replaces it and the stock still have, which
+  are the kit's. `src/view.ts` is
   how a yard is looked at, for both pages: the scene with its ground, the
   light of the sky and the sun with its shadows, the camera that looks down
   at it, orthographic and turned a little off the tracks, the controls that
@@ -300,7 +316,28 @@
   closes after it. The track is fitted again, and where all of it would be
   smaller than a wagon can be told apart at, the view holds the platform at
   the change at that zoom instead: the new one, the renamed one, or the one
-  that closed up into the place of a platform taken off. From the first stage
+  that closed up into the place of a platform taken off. A faint grid lies
+  on every board, at the step platforms snap to (`GRID`, 1.5): one
+  `LineSegments` in the palette's `pale` tone, a hair over the bed and
+  under the rails, laid again where a board grew, and a fifth as strong by
+  night, where that tone lies far from the bed. A press on the slab of a
+  platform of the main line, not on a plus, is a drag of it once the pointer
+  is past the slop, 5 px with a mouse and 10 with a finger: the controls stop
+  panning, the card closes, and the platform follows the pointer in steps of
+  the grid to the spots `placeAt` accepts, and stays at the last one where it
+  refuses. A second finger does not move it. The first drag puts every
+  platform of the track where it stands, on the grid (the rows are half a
+  unit off it, all alike), as the `placed` that `layout` takes; each step
+  draws the yard again, the picture it replaces giving back what it held
+  (`release`), and stands the stock where the replay's clock has it, and the
+  replay goes on. `placed` stays in the page: nothing is saved, and
+  the line that is taken has none. A tap that does not move still opens the
+  card, and a drag on empty ground still pans. An edit keeps the spots: a
+  stage renamed keeps its own, one taken off drops it, and one added takes
+  the first spot `placeNear` finds from the middle between its neighbours,
+  or stands in its slot where there is none. Once a platform has been put, an
+  edit does not fit the track to the window again, and holds the platform at
+  the change only where the view is too small to read. From the first stage
   added to the track, the bar has a row under the player's with a "Take this
   line" button. The button saves `sandbox.tar`, the track as a line
   (`src/line.ts`, `src/tar.ts`), and then shows the three lines that unpack,

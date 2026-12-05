@@ -53,7 +53,11 @@ from it: choose an earlier stage and name the outcome, and about a third of the
 wagons that reach the stage take it, run back on the return line and go through
 the stages again. The card lists the ways back a stage has, each with Remove.
 The day plays again on the changed track. The two ends of the track stay as
-they are. Once you have added a stage, the bar has a "Take this line" button.
+they are. A faint grid lies on the ground, and a drag on a platform moves it a
+step of the grid at a time, to the places the track's straights and quarter
+turns can reach: the track lays itself round it, a stage keeps its place when
+you rename it, add one or take one off, and a drag on empty ground still pans.
+Once you have added a stage, the bar has a "Take this line" button.
 It saves the track as a yardr line, `sandbox.tar`, and shows the three commands
 that unpack it, check it and install it (`yardr line apply`). A "Get yardr" link
 beside the button opens https://yardr.dev/#install in a new tab, for a visitor
@@ -123,9 +127,9 @@ page, [docs/code.md](docs/code.md) each of these files at length.
 - `src/chrome.css`: the colours and type of the head, the note and the bar on all three views, yardr's own, by night and by day.
 - `src/dusk.css`: the drawings' own rules, in those colours.
 - `src/demo.ts`: the demo's yard, described, and the bare yard the sandbox opens on, and a day played from either; no node in it, so the sandbox plays it in the browser.
-- `src/edit.ts`: adds, renames or takes off a stage of a track of such a description, and says which gap or platform a place on the ground is on, and which plus or platform a press on the page is on, pure.
+- `src/edit.ts`: adds, renames or takes off a stage of a track of such a description, and says which gap or platform a place on the ground is on, which plus or platform a press on the page is on, and where a platform can stand, pure.
 - `src/line.ts`, `src/tar.ts`: make the sandbox's track into a yardr line, and pack it as a tar file for the page to give away, pure.
-- `sandbox.html`, `src/sandbox.ts`: the sandbox page: a bare track, and the stages a visitor adds to it.
+- `sandbox.html`, `src/sandbox.ts`: the sandbox page: a bare track, the stages a visitor adds to it, and where they put them.
 - `test/`: the tests, one file for each of these it tests.
 
 ## Licence

@@ -23,14 +23,15 @@ import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { begin, failed, handheld, lighter } from "./canvas";
 import { pageAlias, play, START, type Description } from "./demo";
-import { added, addLink, addStage, between, earlier, gaps, linksOf, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, type Gap, type Kind, type Link, type Mark } from "./edit";
+import { added, addLink, addStage, between, earlier, gaps, linksOf, middleOf, placeAt, placeNear, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, type Gap, type Kind, type Link, type Mark } from "./edit";
 import { loadKit } from "./kit";
-import { layout, nameAt, SHED_Z, type Platform, type Point } from "./layout";
+import { layout, nameAt, SHED_Z, type Board, type Platform, type Point } from "./layout";
 import { lineOf } from "./line";
 import { palette } from "./palette";
+import { GRID, snap } from "./pieces";
 import { Player, SPEEDS } from "./player";
 import { line, trains, type State } from "./replay";
-import { draw, PLATFORM_HEIGHT, refuel, Stock, type Show } from "./scene";
+import { draw, PLATFORM_HEIGHT, refuel, release, Stock, type Show } from "./scene";
 import { tar } from "./tar";
 import { dressPage, PIXEL_RATIO, SLOP, View, type Spot } from "./view";
 import "./style.css";
@@ -99,10 +100,50 @@ const LIFT = 28;
 const LEGIBLE = 8;
 
 const hint = "drag to pan, pinch or scroll to zoom";
+// Said once a stage is added: the track's two ends can be dragged as well.
+const dragHint = "drag a stage to move it";
+
+// How far over a board's bed the grid's lines lie: a hair, so that they do not
+// flicker with the bed's top, which is the ground (scene.ts).
+const GRID_Y = 0.02;
+// By day the pale tone lies a step off the bed's, and the grid in it is faint.
+// By night it lies a long way off the bed's, and the grid in it would be
+// louder than the track: it is drawn at this opacity then.
+const GRID_NIGHT = 0.2;
 
 // What a press is on: a gap, where a stage is added, or a platform that was
 // added, to rename or take off.
 type Target = { gap: Gap } | { platform: Platform };
+
+// A press on the slab of a platform of a main line, which becomes a drag of it
+// once the pointer passes the slop: the pointer, the platform's key, where the
+// press was on the page and where on the ground at the slab's top, and the
+// platform's spot when the drag began. Until then the press may be a tap.
+interface Grab {
+  id: number;
+  key: string;
+  x: number;
+  y: number;
+  at: THREE.Vector3;
+  from?: Point;
+}
+
+// What an edit does to the spots the visitor put platforms at, by platform key:
+// a stage renamed keeps its spot under its new name (the key the edit names),
+// one taken off leaves it, and one added between two takes the first spot the
+// pieces can serve near them.
+type Placing = { renamed: string } | { removed: string } | { added: [after: string, before: string] };
+
+// The lines of the grid: along x and along z at every step of the grid
+// (pieces.ts) over each board, which is where a platform can be put.
+function gridOf(boards: Board[]): THREE.BufferGeometry {
+  const lines: number[] = [];
+  for (const { at, width, depth } of boards) {
+    for (let k = Math.ceil(at.x / GRID); k * GRID <= at.x + width; k++) lines.push(k * GRID, GRID_Y, at.z, k * GRID, GRID_Y, at.z + depth);
+    for (let k = Math.ceil(at.z / GRID); k * GRID <= at.z + depth; k++) lines.push(at.x, GRID_Y, k * GRID, at.x + width, GRID_Y, k * GRID);
+  }
+  return new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(lines, 3));
+}
 
 // The gap's name, to tell whether two are the same one.
 const gapKey = (g: Gap) => `${g.depot}/${g.flow}/${g.after}/${g.before}`;
@@ -142,8 +183,14 @@ async function start() {
   const kit = await loadKit(base, undefined);
   // The yard as the visitor has made it so far, and the day played from it.
   let description: Description = START;
+  // Where the visitor put platforms, by platform key: the rail's middle, on
+  // the grid (src/pieces.ts). It is empty until the first platform is dragged,
+  // and the track lays itself from the pieces through what is in it. A spot
+  // means nothing to the yard: it is the page's, and a reload gives the bare
+  // track again.
+  let placed: Record<string, Point> = {};
   let { yard, log, layout: slots, quota } = play(description, pageAlias);
-  const plan = (at: Pick<Yard, "beads" | "edges"> & Partial<Pick<State, "works">>, now?: number) => layout({ ...yard, beads: at.beads, edges: at.edges ?? [] }, slots, now, at.works);
+  const plan = (at: Pick<Yard, "beads" | "edges"> & Partial<Pick<State, "works">>, now?: number) => layout({ ...yard, beads: at.beads, edges: at.edges ?? [] }, slots, now, at.works ?? {}, [], placed);
   // The yard as it stands, whatever the time: where its platforms are.
   let stands = plan(yard);
   let picture = draw(stands, kit);
@@ -206,18 +253,41 @@ async function start() {
     return box;
   };
   // on is the platform just added: the view holds it where the whole track
-  // would be too small to read.
-  const fit = (on?: Point) => {
+  // would be too small to read. keep leaves the view where it is, as the
+  // visitor arranged it, and holds on to the platform alone.
+  const fit = (on?: Point, keep = false) => {
     const { w, h } = size();
-    view.fit(focus(), w, h, [note, bar]);
+    if (!keep) view.fit(focus(), w, h, [note, bar]);
     if (on && view.camera.zoom < LEGIBLE) view.look(new THREE.Vector3(on.x, 0, on.z), LEGIBLE);
   };
   const render = () => view.render(renderer, labels);
 
   const say = () => {
-    const said = `a made-up yard · ${hint}`;
+    const said = `a made-up yard · ${hint}${stages.length > 0 ? ` · ${dragHint}` : ""}`;
     note.textContent = why ? `${said} · ${lighter(why)}` : said;
   };
+
+  // The grid on the ground: one set of lines over every board, in the pale
+  // tone, laid again where a board's size changed, which a platform put
+  // further right or down makes it. It lies under the rails and the
+  // platforms, which stand on the bed.
+  const grid = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ transparent: true }));
+  // The tone as the theme has it, given again when day turns to night.
+  const dressGrid = () => {
+    grid.material.color.setHex(palette.pale);
+    grid.material.opacity = system.matches ? GRID_NIGHT : 1;
+  };
+  dressGrid();
+  scene.add(grid);
+  let boards = "";
+  const lay = () => {
+    const now = JSON.stringify(stands.boards.map(({ at, width, depth }) => [at.x, at.z, width, depth]));
+    if (now === boards) return;
+    boards = now;
+    grid.geometry.dispose();
+    grid.geometry = gridOf(stands.boards);
+  };
+  lay();
 
   // Drawn again on the next frame, and on every frame while anything moves.
   let stale = true;
@@ -237,6 +307,7 @@ async function start() {
   system.addEventListener("change", () => {
     dressPage(system.matches, undefined);
     ground.setHex(palette.ground);
+    dressGrid();
     stale = true;
   });
 
@@ -389,20 +460,92 @@ async function start() {
     light(undefined);
   };
 
+  // The platform whose slab a press is on, if it is of a main line, and the
+  // press is not on a plus, which is tried first as in `over`: what a drag from
+  // the press would move.
+  const grabbing = (e: PointerEvent): Grab | undefined => {
+    if (pressed(marked(pluses.map((p) => p.gap), (gap) => gap.at, LIFT), { x: e.clientX, y: e.clientY })) return undefined;
+    const at = view.aim(e).ray.intersectPlane(top, new THREE.Vector3());
+    const on = at && platformAt(stands, { x: at.x, z: at.z });
+    return at && on && !on.siding ? { id: e.pointerId, key: on.key, x: e.clientX, y: e.clientY, at } : undefined;
+  };
+  // Whether the visitor has put a platform anywhere: the track is then laid
+  // through what was put, and the view is theirs.
+  const arranged = () => Object.keys(placed).length > 0;
+  // The yard drawn again after a platform was put somewhere else, and the day
+  // as it stands at the same clock: the stock stands where the new picture has
+  // it, and the replay goes on from where it was.
+  const moved = () => {
+    redraw();
+    present({ tween: false });
+    stale = true;
+    host.style.cursor = "grabbing";
+  };
+  // What the pointer of a press on a platform does after it went down: once
+  // it is past the slop the platform follows it, by steps of the grid, to the
+  // spots the track's pieces can serve (placeAt), and holds the last one it
+  // was given where they cannot.
+  const drag = (e: PointerEvent, g: Grab) => {
+    if (g.from === undefined) {
+      if (Math.hypot(e.clientX - g.x, e.clientY - g.y) <= (e.pointerType === "mouse" ? SLOP : TOUCH_SLOP)) return;
+      // The first drag puts every platform of a main line where it stands, on
+      // the grid: the rows are a little off it, all by the same, and moving one
+      // platform leaves the others where they are.
+      if (!arranged()) {
+        for (const p of stands.platforms) if (!p.siding) placed[p.key] = snap(middleOf(p));
+        moved();
+      }
+      g.from = placed[g.key] ?? middleOf(stands.platforms.find((p) => p.key === g.key)!);
+      // The pointer moves the platform now, and neither the picture nor the
+      // card; and its release is no tap.
+      controls.enabled = false;
+      down = undefined;
+      shut();
+      host.style.cursor = "grabbing";
+    }
+    const on = view.aim(e).ray.intersectPlane(top, new THREE.Vector3());
+    if (on === null) return;
+    const want = snap({ x: g.from.x + on.x - g.at.x, z: g.from.z + on.z - g.at.z });
+    const now = placed[g.key];
+    if (now?.x === want.x && now.z === want.z) return;
+    const spot = placeAt(stands, g.key, want);
+    if (spot === undefined) return;
+    placed[g.key] = spot;
+    moved();
+  };
+  // The drag is over, or was cancelled: the platform stays at the last spot it
+  // was given, and the controls pan again.
+  const drop = () => {
+    if (grab?.from !== undefined) {
+      controls.enabled = true;
+      host.style.cursor = "";
+    }
+    grab = undefined;
+  };
+
   // A tap or a click, not the end of a drag or a pinch: one pointer, up where
-  // it went down. A second finger is not the first pointer, so a pinch is none.
-  // On a gap or a platform that was added it opens the form, anywhere else it
-  // closes it.
+  // it went down. A second finger is not the first pointer, so a pinch is none,
+  // and a press on a platform that moves past the slop is a drag of it, which
+  // is none either. On a gap or a platform that was added it opens the form,
+  // anywhere else it closes it.
   let down: { x: number; y: number } | undefined;
+  let grab: Grab | undefined;
   host.addEventListener("pointerdown", (e) => {
     down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined;
+    // A second finger goes unheard by a drag that is going, and ends a press
+    // that might have become one: it is a pinch.
+    if (grab?.from === undefined) grab = down && grabbing(e);
   });
-  host.addEventListener("pointercancel", () => (down = undefined));
+  host.addEventListener("pointercancel", (e) => {
+    down = undefined;
+    if (grab?.id === e.pointerId) drop();
+  });
   host.addEventListener("click", () => {
     if (focusing && chosen) named.focus({ preventScroll: true });
     focusing = false;
   });
   host.addEventListener("pointerup", (e) => {
+    if (grab?.id === e.pointerId) drop();
     const from = down;
     down = undefined;
     if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > (e.pointerType === "mouse" ? SLOP : TOUCH_SLOP)) return;
@@ -414,6 +557,7 @@ async function start() {
   // pointer, until a form is open or a drag begins. A finger has no hover: the
   // plus is there to be seen.
   host.addEventListener("pointermove", (e) => {
+    if (grab?.id === e.pointerId) drag(e, grab);
     if (chosen === undefined && e.pointerType === "mouse") light(e.buttons === 0 ? over(e) : undefined);
   });
   host.addEventListener("pointerleave", () => {
@@ -499,42 +643,70 @@ async function start() {
     stale = true;
   });
 
-  // The day played again from what the visitor made: the yard is drawn anew
-  // where its structure changed, as the main page does for a yard that grew,
-  // and the replay starts from the window's start, playing. The track is longer
-  // or shorter by a platform, or a platform has another name, so it is fitted
-  // to the window again, as at the start, and the platform the change is at is
-  // in view, on a phone too: the key of one of the new track.
-  const change = (next: Description, at: string) => {
-    description = next;
-    say();
-    ({ yard, log, layout: slots, quota } = play(description, pageAlias));
+  // The yard drawn anew from what it is now: where its structure changed, as
+  // the main page does for a yard that grew, or where a platform was put
+  // somewhere else, and the grid with it where a board's size changed. A drag
+  // draws it at every step, so the picture it replaces gives back what it held.
+  const redraw = () => {
+    const old = picture.root;
     // A label is an element of the page: it goes with its object.
-    picture.root.traverse((o) => {
+    old.traverse((o) => {
       if (o instanceof CSS2DObject) o.element.remove();
     });
-    scene.remove(picture.root);
+    scene.remove(old);
     stands = plan(yard);
     picture = draw(stands, kit);
+    release(old, picture.root, stock.root);
     mark();
     scene.add(picture.root);
     stock.house(picture.sheds);
     view.shine(picture.bounds);
     refuel(picture.towers, quota);
+    lay();
+  };
+  // The day played again from what the visitor made: the yard is drawn anew,
+  // and the replay starts from the window's start, playing. The track is longer
+  // or shorter by a platform, or a platform has another name, so it is fitted
+  // to the window again, as at the start, and the platform the change is at is
+  // in view, on a phone too: the key of one of the new track. Once the visitor
+  // has put a platform somewhere the view stays as it is, and holds the
+  // platform the change is at only where the whole track would be too small to
+  // read. A platform keeps its spot through the edit, as `placing` says.
+  const change = (next: Description, at: string, placing?: Placing) => {
+    description = next;
+    ({ yard, log, layout: slots, quota } = play(description, pageAlias));
+    if (placing && "renamed" in placing && Object.hasOwn(placed, placing.renamed)) {
+      placed[at] = placed[placing.renamed]!;
+      delete placed[placing.renamed];
+    }
+    if (placing && "removed" in placing) delete placed[placing.removed];
+    if (placing && "added" in placing && arranged()) {
+      // The stage stands in its slot until it has a spot, and its neighbours
+      // are where the visitor put them: it takes the first spot the pieces can
+      // serve near the middle between them, and its slot if there is none.
+      const l = plan(yard);
+      const [a, b] = placing.added.map((key) => l.platforms.find((p) => p.key === key)).map((p) => p && middleOf(p));
+      const spot = a && b && placeNear(l, at, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
+      if (spot) placed[at] = spot;
+    }
+    redraw();
+    // After the redraw, which counts the stages the note says what to do with.
+    say();
     // The speed the visitor chose stays.
     const speed = player.speed;
     player = new Player(yard, log);
     player.speed = speed;
     player.playing = true;
     seek(player.from);
-    fit(stands.platforms.find((p) => p.key === at)?.at);
+    fit(stands.platforms.find((p) => p.key === at)?.at, arranged());
   };
   // An edit the visitor asked for, made and shown; or why the yard does not take
   // it, said in the form, which stays open. The edit says where the change is
-  // by the key of a platform of the new track. A refusal is said where the edit
-  // was asked for, with that field's words, and takes its focus: the stage's
-  // name unless the edit is a way back's, whose Remove has no field to take it.
-  const attempt = (edit: () => [Description, string], say = refused, field: HTMLInputElement | null = named) => {
+  // by the key of a platform of the new track, and what it does to the spots
+  // of the platforms. A refusal is said where the edit was asked for, with that
+  // field's words, and takes its focus: the stage's name unless the edit is a
+  // way back's, whose Remove has no field to take it.
+  const attempt = (edit: () => [Description, string, Placing?], say = refused, field: HTMLInputElement | null = named) => {
     try {
       change(...edit());
     } catch (err) {
@@ -553,20 +725,20 @@ async function start() {
     if ("gap" in chosen) {
       const { depot, flow, after, before } = chosen.gap;
       const kind = new FormData(form).get("kind") as Kind;
-      attempt(() => [addStage(description, { depot, flow, after, before, kind, name }), `${depot}/${flow}/${name}`]);
+      attempt(() => [addStage(description, { depot, flow, after, before, kind, name }), `${depot}/${flow}/${name}`, { added: [`${depot}/${flow}/${after}`, `${depot}/${flow}/${before}`] }]);
     } else {
-      const { depot, flow, stage } = chosen.platform;
+      const { depot, flow, stage, key } = chosen.platform;
       // The name it has is no change: nothing to play again.
       if (name === stage) return shut();
-      attempt(() => [renameStage(description, { depot, flow, stage, name }), `${depot}/${flow}/${name}`]);
+      attempt(() => [renameStage(description, { depot, flow, stage, name }), `${depot}/${flow}/${name}`, { renamed: key }]);
     }
   });
   remove.addEventListener("click", () => {
     if (chosen === undefined || "gap" in chosen) return;
-    const { depot, flow, stage } = chosen.platform;
+    const { depot, flow, stage, key } = chosen.platform;
     // The platform that closes up in its place is the one after it on the track.
     const next = gaps(stands).find((g) => g.depot === depot && g.flow === flow && g.after === stage)?.before;
-    attempt(() => [removeStage(description, { depot, flow, stage }), `${depot}/${flow}/${next}`]);
+    attempt(() => [removeStage(description, { depot, flow, stage }), `${depot}/${flow}/${next}`, { removed: key }]);
   });
   // Add, on a card's ways back: the stage is the one on the card, and where the
   // wagons go is the stage chosen. Enter in the outcome's name is this Add, not

@@ -8,6 +8,10 @@ import { added, addLink, addStage, between, earlier, gaps, HIT, KINDS, linksOf, 
 import { layout, PLATFORM_LENGTH, PLATFORM_WIDTH, type Platform } from "../src/layout";
 import { state } from "../src/replay";
 import type { Stage } from "../src/yard";
+import { middleOf, placeAt, placeNear } from "../src/edit";
+import type { Point } from "../src/layout";
+import { along, measure } from "../src/motion";
+import { GRID, join, PIECE } from "../src/pieces";
 
 // The edit the sandbox's first click makes: lint, run by an agent, between new
 // and review on wharf's default track.
@@ -801,6 +805,35 @@ describe("where a stage can be added", () => {
   const played = play(DESCRIPTION, pageAlias);
   const l = layout(played.yard, played.layout);
   const wharf = gaps(l).filter((g) => g.depot === "wharf" && g.flow === "default");
+  // The sandbox track with one stage added and its second stage put left and
+  // down: the path runs through the platforms in stage order, round a loop.
+  const sandboxed = play(grown().one, pageAlias);
+  const key = (stage: string) => `sandbox/default/${stage}`;
+  const put = { [key("new")]: { x: 0, z: 12 }, [key("lint")]: { x: -3, z: 30 }, [key("merged")]: { x: 60, z: 48 } };
+  const placed = layout(sandboxed.yard, sandboxed.layout, undefined, {}, [], put);
+  const pathGaps = gaps(placed);
+  const pair = (g: Gap) => [g.after, g.before];
+  // The way of the track between two platforms: from one's exit to the other's entry.
+  const way = (from: string, to: string) => join({ x: put[key(from)]!.x + PIECE, z: put[key(from)]!.z }, { x: put[key(to)]!.x - PIECE, z: put[key(to)]!.z })!;
+  // How far a point is from a line of points.
+  const apart = (points: Point[], p: Point) =>
+    Math.min(
+      ...points.map((a, i) => {
+        const b = points[i + 1] ?? a;
+        const [dx, dz] = [b.x - a.x, b.z - a.z];
+        const t = dx === 0 && dz === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
+        return Math.hypot(p.x - (a.x + dx * t), p.z - (a.z + dz * t));
+      }),
+    );
+  // How far along a line a point is, by length.
+  const walked = (points: Point[], p: Point) => {
+    let far = 0;
+    for (let i = 1; i < points.length; i++) {
+      if (apart([points[i - 1]!, points[i]!], p) < 1e-9) return far + Math.hypot(p.x - points[i - 1]!.x, p.z - points[i - 1]!.z);
+      far += measure([points[i - 1]!, points[i]!]);
+    }
+    return NaN;
+  };
 
   test("each two platforms that follow each other on a main line are a gap, and a siding has none", () => {
     expect(wharf.map((g) => [g.after, g.before])).toEqual([
@@ -813,6 +846,12 @@ describe("where a stage can be added", () => {
     expect(l.platforms.find((p) => p.key === "wharf/default/decide")?.siding).toBe(true);
     // The platforms between the ends of the line are the ones to press: not the first, the terminal or the siding.
     expect(added(l).filter((p) => p.depot === "wharf" && p.flow === "default").map((p) => p.stage)).toEqual(["new", "review", "approved"]);
+
+    // A placed track follows its path when the next stage stands left of the first.
+    expect(placed.platforms.find((p) => p.stage === "lint")!.at.x).toBeLessThan(placed.platforms.find((p) => p.stage === "new")!.at.x);
+    expect(measure(way("new", "lint"))).toBeGreaterThan(40);
+    expect(pathGaps.map(pair)).toEqual([["new", "lint"], ["lint", "merged"]]);
+    expect(added(placed).map((p) => p.stage)).toEqual(["lint"]);
   });
 
   test("a point on the track between the middles of two platforms is in their gap", () => {
@@ -823,6 +862,17 @@ describe("where a stage can be added", () => {
     expect(between(l, { x: gap.to - 0.01, z: gap.at.z - REACH + 0.01 })).toEqual(gap);
     // Past the middle of the next platform it is the next gap's.
     expect(between(l, { x: gap.to, z: gap.at.z })).toEqual(wharf[2]);
+
+    // On a placed track, the gap lies halfway by length along the loop or S.
+    const [first, second] = pathGaps;
+    const loop = way("new", "lint");
+    expect(apart(loop, first!.at)).toBeCloseTo(0, 9);
+    expect(walked(loop, first!.at)).toBeCloseTo(measure(loop) / 2, 9);
+    expect(first!.at).not.toEqual({ x: -1.5, z: placed.tracks[0]!.at.z });
+    const s = way("lint", "merged");
+    expect(apart(s, second!.at)).toBeCloseTo(0, 9);
+    expect(walked(s, second!.at)).toBeCloseTo(measure(s) / 2, 9);
+    expect([first!.from, first!.to]).toEqual([0, -3]);
   });
 
   test("a point beside the track, or before its first platform or past its last, is in none", () => {
@@ -831,6 +881,23 @@ describe("where a stage can be added", () => {
     expect(between(l, { x: gap.at.x, z: gap.at.z - REACH - 0.01 })).toBeUndefined();
     expect(between(l, { x: wharf[0]!.from - 0.01, z: gap.at.z })).toBeUndefined();
     expect(between(l, { x: wharf.at(-1)!.to, z: gap.at.z })).toBeUndefined();
+
+    // A point on the loop is in its gap, including within REACH of the path.
+    const [first, second] = pathGaps;
+    const loop = way("new", "lint");
+    expect(between(placed, first!.at)).toEqual(first);
+    for (const part of [0.1, 0.3, 0.7, 0.9]) {
+      const p = along(loop, part);
+      expect(between(placed, { x: p.x, z: p.z }), `${part}`).toEqual(first);
+    }
+    const p = along(loop, 0.5);
+    const aside = (by: number) => ({ x: p.x + by * Math.cos(p.angle + Math.PI / 2), z: p.z - by * Math.sin(p.angle + Math.PI / 2) });
+    expect(between(placed, aside(REACH - 0.05))).toEqual(first);
+    expect(between(placed, aside(REACH + 0.05))).toBeUndefined();
+    expect(between(placed, second!.at)).toEqual(second);
+    expect(between(placed, { x: -1.5, z: placed.tracks[0]!.at.z })).toBeUndefined();
+    const [here] = gaps(l);
+    expect(between(l, here!.at)).toEqual(here);
   });
 
   test("every gap of the yard is one a stage is added to, but where no bead goes from one platform to the next", () => {
@@ -876,5 +943,137 @@ describe("where a stage can be added", () => {
     // A mark carries whatever it is of: a platform's is found the same way.
     const platforms = l.platforms.filter((p) => p.depot === "wharf" && p.flow === "default" && !p.siding).map((of, i): Mark<Platform> => ({ of, x: 10 + 100 * i, y: 50 }));
     expect(pressed(platforms, { x: 112, y: 60 })?.of.stage).toBe("new");
+  });
+});
+
+describe("where a platform of a placed track can stand", () => {
+  // The sandbox's track with two stages added: new, lint, review and merged,
+  // each put where an S joins it to the next. lint's entry is 9 below and 9
+  // right of new's exit. The tests move one of them, `lint` mostly, and change
+  // what stands round it where a case needs it.
+  const played = play(grown().two, pageAlias);
+  const key = (stage: string) => `sandbox/default/${stage}`;
+  const at = (x: number, z: number): Point => ({ x, z });
+  const put = { [key("new")]: at(0, 12), [key("lint")]: at(21, 21), [key("review")]: at(45, 45), [key("merged")]: at(72, 21) };
+  const laid = (over: Record<string, Point> = {}) => layout(played.yard, played.layout, undefined, {}, [], { ...put, ...over });
+  const l = laid();
+  const lint = (to: Point, on = l) => placeAt(on, key("lint"), to);
+
+  test("the fixture is one track of four platforms, each joined to the next", () => {
+    expect(l.tracks).toHaveLength(1);
+    expect(l.tracks[0]!.path).toBeDefined();
+    expect(l.platforms.map((p) => p.stage)).toEqual(["new", "lint", "review", "merged"]);
+    expect(l.platforms.map(middleOf)).toEqual(Object.values(put));
+  });
+
+  test("it gives back a spot that the pieces serve: an S, 9 below and 9 right of the previous piece's exit, a straight, and a loop", () => {
+    // new's exit is (6, 12): the entry 9 below and 9 right of it is (15, 21), and lint's middle 6 on.
+    expect(lint(at(21, 21))).toEqual(at(21, 21));
+    // Level with new, a straight; and a bigger S.
+    expect(lint(at(21, 12))).toEqual(at(21, 12));
+    expect(lint(at(24, 24))).toEqual(at(24, 24));
+    // 18 below new's exit and to the left of it, a loop from new, and an S on to review.
+    expect(lint(at(-3, 30))).toEqual(at(-3, 30));
+  });
+
+  test("it refuses a spot the pieces cannot join to the platform before it or to the one after it", () => {
+    // 6 below new's exit is under two turns, 3 below it is not level.
+    expect(lint(at(21, 18))).toBeUndefined();
+    expect(lint(at(21, 15))).toBeUndefined();
+    // A loop is 18 across the track and none ahead: 15 across is neither a loop nor an S.
+    expect(lint(at(-3, 27))).toBeUndefined();
+    // The join on to review counts as well: its entry is 3 below lint's exit.
+    expect(lint(at(21, 21), laid({ [key("review")]: at(45, 24) }))).toBeUndefined();
+  });
+
+  test("it refuses a spot whose slab is on another platform's, or within a unit of it, and takes the next step clear of it", () => {
+    // merged is joined from review by a loop at each of these spots, so only
+    // the slabs say where it cannot stand: new's, at (0, 12), has its slab 1.4
+    // below the rail, 9.4 long and 1.4 across.
+    const merged = (to: Point, on = l) => placeAt(on, key("merged"), to);
+    expect(merged(at(0, 12))).toBeUndefined();
+    expect(merged(at(9, 12))).toBeUndefined();
+    // Not on it: 0.1 of ground between the slabs, and the margin is 1.
+    expect(merged(at(0, 13.5))).toBeUndefined();
+    // 1.6 between them across, and 1.1 along.
+    expect(merged(at(0, 15))).toEqual(at(0, 15));
+    expect(merged(at(10.5, 12))).toEqual(at(10.5, 12));
+    // The same spot, with new gone from there: the slab was what refused it.
+    expect(merged(at(0, 13.5), laid({ [key("new")]: at(0, 90) }))).toEqual(at(0, 13.5));
+    // A platform's own slab is no other's.
+    expect(lint(at(21, 21))).toEqual(at(21, 21));
+  });
+
+  test("it refuses a spot where the track would leave its board: a loop past the left edge, a row above the head, a headshunt past the edge", () => {
+    // A second stage 18 below the first: at x = -6 its loop turns past the
+    // board's edge, and at -4.5 it runs along the line one unit in from it.
+    expect(lint(at(-4.5, 30))).toEqual(at(-4.5, 30));
+    expect(lint(at(-6, 30))).toBeUndefined();
+    // Off the grid, which the page never asks: a loop along the edge itself, at -16, is no more in than past it.
+    expect(lint(at(-5.5, 30))).toBeUndefined();
+    // The board's head is 4 below its top, which is 0: a row at 6 is clear of it, one at 3 is not.
+    const high = laid({ [key("new")]: at(0, 15) });
+    expect(lint(at(21, 6), high)).toEqual(at(21, 6));
+    expect(lint(at(21, 3), high)).toBeUndefined();
+    // The first platform's headshunt, 6 before its piece, has to be on the board too: its piece alone would stand at -9.
+    const first = (to: Point) => placeAt(l, key("new"), to);
+    expect(first(at(-3, 12))).toEqual(at(-3, 12));
+    expect(first(at(-4.5, 12))).toBeUndefined();
+  });
+
+  test("it looks at the move and not at the rest of the track: a platform may be moved where another join was left to a fallback straight", () => {
+    // review at (33, 24): its entry, (27, 24), is 3 below lint's exit, (27, 21), which no piece joins.
+    const broken = laid({ [key("review")]: at(33, 24) });
+    expect(join(at(27, 21), at(27, 24))).toBeUndefined();
+    expect(placeAt(broken, key("new"), at(0, 12))).toEqual(at(0, 12));
+    // lint moved to where both its joins fit is accepted, and where one does not, is not.
+    expect(lint(at(12, 12), broken)).toEqual(at(12, 12));
+    expect(lint(at(21, 21), broken)).toBeUndefined();
+  });
+
+  test("the platforms stand in the order of the track where its path passes through a later platform's entry", () => {
+    // review at (12, 12) has its entry at (6, 12), which is new's exit: the path passes that point twice,
+    // and the first is new's. review is found by its piece, the entry and then the exit.
+    const tight = laid({ [key("review")]: at(12, 12) });
+    expect(tight.tracks[0]!.path!.filter((p) => p.x === 6 && p.z === 12)).toHaveLength(2);
+    expect(gaps(tight).map((g) => [g.after, g.before])).toEqual([["new", "lint"], ["lint", "review"], ["review", "merged"]]);
+    expect(added(tight).map((p) => p.stage)).toEqual(["lint", "review"]);
+  });
+
+  test("a platform that is not there has no spot, and a track in a row, which nothing put, is asked about as it stands", () => {
+    expect(placeAt(l, key("ghost"), at(0, 0))).toBeUndefined();
+    expect(placeNear(l, key("ghost"), at(0, 0))).toBeUndefined();
+    const row = layout(played.yard, played.layout);
+    expect(row.tracks[0]!.path).toBeUndefined();
+    const slot = middleOf(row.platforms.find((p) => p.stage === "lint")!);
+    expect(placeAt(row, key("lint"), slot)).toEqual(slot);
+    // A row's platforms are 12 apart: 3 along, lint's slab would be 9 from the next one's, which is on it.
+    expect(placeAt(row, key("lint"), { x: slot.x + 3, z: slot.z })).toBeUndefined();
+  });
+
+  test("a spot is asked for from the nearest grid point, looking out ring by ring: the midpoint if it is served, else the nearest step that is", () => {
+    const midway = (a: string, b: string) => {
+      const [p, q] = [a, b].map((stage) => middleOf(l.platforms.find((o) => o.stage === stage)!));
+      return at((p!.x + q!.x) / 2, (p!.z + q!.z) / 2);
+    };
+    // Between new and review: a grid point, and served.
+    expect(midway("new", "review")).toEqual(at(22.5, 28.5));
+    expect(placeNear(l, key("lint"), at(22.5, 28.5))).toEqual(at(22.5, 28.5));
+    // A point off the grid is the grid point nearest it.
+    expect(placeNear(l, key("lint"), at(22.8, 28.2))).toEqual(at(22.5, 28.5));
+
+    // review stands next to new in the row, with no room between them: the nearest
+    // spot lint is served at is one a loop reaches from new's exit, 18 below the row,
+    // and a loop back up to review's entry.
+    const tight = laid({ [key("review")]: at(12, 12) });
+    const found = placeNear(tight, key("lint"), at(6, 12))!;
+    expect(found).toEqual(at(6, 30));
+    // Nothing in a ring nearer than its own is served.
+    const ring = (p: Point) => Math.max(Math.abs(p.x - 6), Math.abs(p.z - 12)) / GRID;
+    expect(ring(found)).toBe(12);
+    for (let i = -11; i <= 11; i++) {
+      for (let j = -11; j <= 11; j++) expect(placeAt(tight, key("lint"), at(6 + i * GRID, 12 + j * GRID)), `${i} ${j}`).toBeUndefined();
+    }
+    expect(placeAt(tight, key("lint"), found)).toEqual(found);
   });
 });

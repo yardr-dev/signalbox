@@ -11,7 +11,7 @@ import { HEADSHUNT, layout, people, PLACE_X, RETURN_Z, SHED_WIDTH, SIDING_Z, typ
 import { curve, GOODS_END, goodsSeconds, measure, PUFF_SECONDS, PUFFS, RUN_OUT, turnout, TWEEN_MIN, WALK_MAX } from "../src/motion";
 import { accents, building, dress, engine, fault as tint, hat, iron, lamp, liveried, livery, paint, palette, SHADE, shade, smoke, stand, steam, tinted, weathering, type Accent, type Tone } from "../src/palette";
 import { BACKLOG, COUPLING } from "../src/shunt";
-import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, house, Rails, refuel, resets, sign, Stock, titled, waited, wrong } from "../src/scene";
+import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, house, Rails, refuel, release, resets, sign, Stock, titled, waited, wrong } from "../src/scene";
 import { SNOW, SNOWFLAKE } from "../src/theme";
 import { stretches } from "../src/pieces";
 import type { Bead, Edge, Provider, Quota, Yard } from "../src/yard";
@@ -2534,5 +2534,50 @@ describe("the providers' silos", () => {
       expect(whole.max.y).toBeGreaterThan(SILO_HEIGHT);
       expect(bounds.clone().expandByScalar(1e-6).containsBox(whole), o.userData.tower.key).toBe(true);
     }
+  });
+});
+
+describe("a picture taken out of the scene", () => {
+  // A geometry says when it is given back: it is told so, and tells.
+  const watched = (geometry: THREE.BufferGeometry) => {
+    const freed = vi.fn();
+    geometry.addEventListener("dispose", freed);
+    return { geometry, freed };
+  };
+  const material = new THREE.MeshBasicMaterial();
+
+  // The old picture has a box of its own, two geometries that others have too (the new picture's, the stock's),
+  // and the sleepers of a track, an instanced mesh, with a geometry of its own.
+  function pictures() {
+    const own = watched(new THREE.BoxGeometry());
+    const shared = watched(new THREE.BoxGeometry());
+    const stocked = watched(new THREE.BoxGeometry());
+    const rails = watched(new THREE.BoxGeometry());
+    const sleepers = new THREE.InstancedMesh(rails.geometry, material, 3);
+    const sleepersFreed = vi.fn();
+    sleepers.addEventListener("dispose", sleepersFreed);
+    const old = new THREE.Group().add(new THREE.Group().add(new THREE.Mesh(own.geometry, material)), new THREE.Mesh(shared.geometry, material), new THREE.Mesh(stocked.geometry, material), sleepers);
+    const next = new THREE.Group().add(new THREE.Mesh(shared.geometry, material));
+    const stock = new THREE.Group().add(new THREE.Mesh(stocked.geometry, material));
+    return { own, shared, stocked, rails, sleepersFreed, old, next, stock };
+  }
+
+  test("gives back what is its own, the instanced meshes with it, and leaves what the pictures that stay have", () => {
+    const { own, shared, stocked, rails, sleepersFreed, old, next, stock } = pictures();
+    release(old, next, stock);
+    expect(own.freed).toHaveBeenCalledTimes(1);
+    expect(rails.freed).toHaveBeenCalledTimes(1);
+    expect(sleepersFreed).toHaveBeenCalledTimes(1);
+    expect(shared.freed).not.toHaveBeenCalled();
+    expect(stocked.freed).not.toHaveBeenCalled();
+    // What is left alone is still there to be drawn.
+    expect(shared.geometry.getAttribute("position").count).toBeGreaterThan(0);
+  });
+
+  test("with nothing that stays it gives back all, and what is no mesh is no matter", () => {
+    const { own, shared, stocked, rails, old } = pictures();
+    old.add(new THREE.Object3D(), new THREE.Group());
+    release(old);
+    for (const { freed } of [own, shared, stocked, rails]) expect(freed).toHaveBeenCalledTimes(1);
   });
 });

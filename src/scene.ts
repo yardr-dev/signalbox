@@ -618,6 +618,26 @@ export function refuel(towers: THREE.Object3D[], quota: Quota | undefined) {
   }
 }
 
+// What a picture that is taken out of the scene held on the graphics card,
+// given back: a box or a swept rail is its own, and goes with it. The kit's
+// models are every picture's and the stock's, so a geometry that the roots in
+// `kept` (the picture that replaces it, the stock) still have is left alone.
+// A page that draws the yard again at every step of a drag has to give back
+// what it drew, or each draw keeps it.
+export function release(old: THREE.Object3D, ...kept: THREE.Object3D[]) {
+  const alive = new Set<string>();
+  for (const root of kept) {
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh) alive.add(o.geometry.uuid);
+    });
+  }
+  old.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+    if (!alive.has(o.geometry.uuid)) o.geometry.dispose();
+  });
+}
+
 export function draw(l: Layout, kit: Kit, theme?: Theme, logo?: THREE.Texture): Picture {
   const root = new THREE.Group();
   const bounds = new THREE.Box3();

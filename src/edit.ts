@@ -1,14 +1,17 @@
 // What a visitor to the sandbox page does to a yard, as pure functions over
 // its description (src/demo.ts): where a stage can be added, which platforms
-// were added, which gap or platform a place is on, and the description with a
-// stage added, renamed or taken off, or with a way back given to one added
-// stage or taken from it. Nothing here draws or plays: the page asks where
-// (between, platformAt, added, pressed) and what a card has to offer
-// (earlier, linksOf), changes the description (addStage, renameStage,
-// removeStage, addLink, removeLink) and plays the day again.
+// were added, which gap or platform a place is on, where a platform can stand
+// when it is dragged, and the description with a stage added, renamed or taken
+// off, or with a way back given to one added stage or taken from it. Nothing
+// here draws or plays: the page asks where (between, platformAt, added,
+// pressed, placeAt, placeNear) and what a card has to offer (earlier,
+// linksOf), changes the description (addStage, renameStage, removeStage,
+// addLink, removeLink) and plays the day again.
 
 import { chance, leads, step, type Description, type Group, type Spec } from "./demo";
-import { flowIndex, isSiding, PLATFORM_LENGTH, PLATFORM_WIDTH, travelOrder, type Layout, type Platform, type Point, type Track } from "./layout";
+import { BOARD_HEAD, flowIndex, HEADSHUNT, isSiding, PLATFORM_LENGTH, PLATFORM_WIDTH, PLATFORM_Z, travelOrder, type Board, type Layout, type Platform, type Point, type Track } from "./layout";
+import { along } from "./motion";
+import { fits, GRID, join, PIECE, snap } from "./pieces";
 import type { Flow, Route, Stage } from "./yard";
 
 // What runs a stage: a session of an agent, a person, or a script.
@@ -428,7 +431,8 @@ export interface Gap {
   after: string;
   before: string;
   // Where it is shown: on the track's centre line, in the middle between the
-  // two platforms.
+  // two platforms; on a placed track, the middle by length of the join between
+  // them.
   at: Point;
   // The x of the middles of the two platforms: the gap is the track between.
   from: number;
@@ -440,22 +444,81 @@ export interface Gap {
 // first view, where a unit of the ground is a few pixels across.
 export const REACH = 1.8;
 
-// The platforms of a track's main line in a layout, left to right: a siding
-// stands off it.
+// A platform's rail middle: where the pieces put the track under it (the
+// middle of its straight piece, pieces.ts), and what a page puts a platform at.
+export const middleOf = (p: Platform): Point => ({ x: p.at.x, z: p.front.z });
+
+// Where a platform's piece begins on a placed track's path: the index of its
+// entry, which its exit follows. The path may pass through another platform's
+// entry (a loop's straight, on the grid as every entry is, or a join that
+// ends where the next one's entry is), and only a piece has both points one
+// after the other. A platform that is not on the path comes after those that
+// are.
+function onPath(path: Point[], p: Platform): number {
+  const { x, z } = middleOf(p);
+  const is = (q: Point | undefined, dx: number) => q?.x === x + dx && q.z === z;
+  const at = path.findIndex((q, i) => is(q, -PIECE) && is(path[i + 1], PIECE));
+  return at >= 0 ? at : path.length;
+}
+
+// The platforms of a track's main line in a layout, in the order of the track:
+// a siding stands off it. A track in a row has them left to right. A placed
+// track has its path, and the platforms are in the order it runs through
+// them, which is not the order of x where a loop puts the next stage to the
+// left.
 function mainLine(l: Layout, track: Track): Platform[] {
-  return l.platforms.filter((p) => p.depot === track.depot && p.flow === track.flow && !p.siding).sort((a, b) => a.at.x - b.at.x);
+  const line = l.platforms.filter((p) => p.depot === track.depot && p.flow === track.flow && !p.siding);
+  const { path } = track;
+  if (path === undefined) return line.sort((a, b) => a.at.x - b.at.x);
+  const where = new Map(line.map((p) => [p, onPath(path, p)]));
+  return line.sort((a, b) => where.get(a)! - where.get(b)!);
+}
+
+// A gap, and for a placed track the way between its platforms: the stretch of
+// the path from the earlier one's exit to the later one's entry, a join or the
+// one point they share. A track in a row has no way: its gap is the straight
+// between the platforms' middles.
+interface Span {
+  gap: Gap;
+  way?: Point[];
+}
+
+// The spans of a layout: for each track, each two platforms that follow each
+// other on its main line.
+function spans(l: Layout): Span[] {
+  return l.tracks.flatMap((track) => {
+    const line = mainLine(l, track);
+    const { path } = track;
+    return line.slice(1).map((next, i): Span => {
+      const prev = line[i]!;
+      const gap: Gap = { depot: track.depot, flow: track.flow, after: prev.stage, before: next.stage, at: { x: (prev.at.x + next.at.x) / 2, z: track.at.z }, from: prev.at.x, to: next.at.x };
+      if (path === undefined) return { gap };
+      const way = path.slice(onPath(path, prev) + 1, onPath(path, next) + 1);
+      const { x, z } = along(way, 0.5);
+      return { gap: { ...gap, at: { x, z } }, way };
+    });
+  });
 }
 
 // Every gap of a layout: for each track, each two platforms that follow each
 // other on its main line.
 export function gaps(l: Layout): Gap[] {
-  return l.tracks.flatMap((track) => {
-    const line = mainLine(l, track);
-    return line.slice(1).map((next, i): Gap => {
-      const prev = line[i]!;
-      return { depot: track.depot, flow: track.flow, after: prev.stage, before: next.stage, at: { x: (prev.at.x + next.at.x) / 2, z: track.at.z }, from: prev.at.x, to: next.at.x };
-    });
-  });
+  return spans(l).map((s) => s.gap);
+}
+
+// How far a point is from a line of points: from the nearest of its segments,
+// or from its one point.
+function apart(way: Point[], at: Point): number {
+  let least = Infinity;
+  for (let i = 0; i < way.length; i++) {
+    const a = way[i]!;
+    const b = way[i + 1] ?? a;
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const length = dx * dx + dz * dz;
+    const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((at.x - a.x) * dx + (at.z - a.z) * dz) / length));
+    least = Math.min(least, Math.hypot(at.x - (a.x + dx * t), at.z - (a.z + dz * t)));
+  }
+  return least;
 }
 
 // The platforms of a layout that a visitor may rename or take off: on each
@@ -471,10 +534,11 @@ export function added(l: Layout): Platform[] {
 }
 
 // The gap a point of the ground is on: within REACH of a track's centre line,
-// and between the middles of the two platforms. None for a point beside the
-// track, before its first platform or past its last.
+// and between the middles of the two platforms; on a placed track, within REACH
+// of the way between them. None for a point beside the track, before its first
+// platform or past its last.
 export function between(l: Layout, at: Point): Gap | undefined {
-  return gaps(l).find((g) => Math.abs(at.z - g.at.z) <= REACH && g.from <= at.x && at.x < g.to);
+  return spans(l).find(({ gap, way }) => (way !== undefined ? apart(way, at) <= REACH : Math.abs(at.z - gap.at.z) <= REACH && gap.from <= at.x && at.x < gap.to))?.gap;
 }
 
 // The platform a point is on: over its slab, which is no part of the track
@@ -482,6 +546,91 @@ export function between(l: Layout, at: Point): Gap | undefined {
 // where a press meets the slab's top. None for a point that is on no platform.
 export function platformAt(l: Layout, at: Point): Platform | undefined {
   return l.platforms.find((p) => Math.abs(at.x - p.at.x) <= PLATFORM_LENGTH / 2 && Math.abs(at.z - p.at.z) <= PLATFORM_WIDTH / 2);
+}
+
+// The clear ground two platforms keep between their slabs: one that comes
+// nearer than this to another is where it cannot stand.
+const MARGIN = 1;
+// How far in from a board's left edge a track keeps, for it grows right and
+// down only: a track that crossed the edge would stand on the bare ground.
+const EDGE = 1;
+// How far from the spot it is asked for placeNear looks, in steps of the grid.
+const RINGS = 40;
+
+// What `placeAt` needs of a layout for one platform: the middles of the
+// platforms before and after it on its track, whether it is the track's first
+// (its headshunt lies before it), and the board its track is on.
+interface Around {
+  platform: Platform;
+  prev?: Point;
+  next?: Point;
+  first: boolean;
+  board: Board;
+}
+
+function around(l: Layout, key: string): Around | undefined {
+  const platform = l.platforms.find((p) => p.key === key);
+  const track = platform && l.tracks.find((t) => t.depot === platform.depot && t.flow === platform.flow);
+  const board = track && l.boards.find((b) => b.depot === track.depot);
+  if (!platform || !track || !board) return undefined;
+  const line = mainLine(l, track);
+  const i = line.indexOf(platform);
+  if (i < 0) return undefined;
+  const [before, after] = [line[i - 1], line[i + 1]];
+  return { platform, ...(before ? { prev: middleOf(before) } : {}), ...(after ? { next: middleOf(after) } : {}), first: i === 0, board };
+}
+
+// Whether the platform in `at` can stand with its rail's middle at a spot: no
+// other slab within MARGIN of its own, the pieces can join it to the platform
+// before and the one after, and its piece and the joins stay on the board, in
+// from its left edge and below its head. A track may cross another and pass
+// under a platform: nothing looks for a way round.
+function standsAt(l: Layout, { platform, prev, next, first, board }: Around, middle: Point): boolean {
+  const slab = middle.z + PLATFORM_Z;
+  if (l.platforms.some((o) => o !== platform && Math.abs(o.at.x - middle.x) < PLATFORM_LENGTH + MARGIN && Math.abs(o.at.z - slab) < PLATFORM_WIDTH + MARGIN)) return false;
+  const entry = { x: middle.x - PIECE, z: middle.z };
+  const exit = { x: middle.x + PIECE, z: middle.z };
+  const [from, to] = [prev && { x: prev.x + PIECE, z: prev.z }, next && { x: next.x - PIECE, z: next.z }];
+  if ((from && !fits(from, entry)) || (to && !fits(exit, to))) return false;
+  // Only what the move changes: this platform's piece, and the joins to its
+  // neighbours. A track left with a fallback straight elsewhere (a stage taken
+  // off) does not keep a platform from moving. The first platform has the
+  // headshunt before its piece, which is part of the track.
+  const way = [entry, exit, ...(first ? [{ x: entry.x - HEADSHUNT, z: entry.z }] : []), ...(from ? join(from, entry)! : []), ...(to ? join(exit, to)! : [])];
+  return way.every((p) => p.x >= board.at.x + EDGE && p.z >= board.at.z + BOARD_HEAD);
+}
+
+// The spot, if the platform with this key can stand with its rail's middle
+// there, else none: for a platform being dragged, which holds the last spot
+// that it was given. The middle is on the grid already: the page snaps it.
+export function placeAt(l: Layout, key: string, middle: Point): Point | undefined {
+  const at = around(l, key);
+  return at !== undefined && standsAt(l, at, middle) ? middle : undefined;
+}
+
+// The first spot the platform with this key can stand at, looking outward from
+// the grid point nearest `near` in rings of one step of the grid, RINGS out at
+// the most: for a stage that was added between two platforms, whose spot is
+// not asked for. Within a ring the spots nearer the middle come first. None
+// where there is no spot.
+export function placeNear(l: Layout, key: string, near: Point): Point | undefined {
+  const at = around(l, key);
+  if (at === undefined) return undefined;
+  const centre = snap(near);
+  for (let ring = 0; ring <= RINGS; ring++) {
+    const spots: { i: number; j: number }[] = [];
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) === ring) spots.push({ i, j });
+      }
+    }
+    spots.sort((a, b) => Math.hypot(a.i, a.j) - Math.hypot(b.i, b.j) || a.j - b.j || a.i - b.i);
+    for (const { i, j } of spots) {
+      const spot = { x: centre.x + i * GRID, z: centre.z + j * GRID };
+      if (standsAt(l, at, spot)) return spot;
+    }
+  }
+  return undefined;
 }
 
 // What a finger is given of the page round a plus or a platform, in CSS px
