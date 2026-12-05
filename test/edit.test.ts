@@ -10,10 +10,10 @@ import { added, addLink, addStage, between, earlier, gaps, HIT, KINDS, LIMITS, l
 import { layout, PLATFORM_LENGTH, PLATFORM_WIDTH, PLATFORM_Z, type Platform } from "../src/layout";
 import { state } from "../src/replay";
 import type { Stage } from "../src/yard";
-import { middleOf, placeAt, placeNear } from "../src/edit";
+import { middleOf, placeAt, placeDrag, placeNear } from "../src/edit";
 import type { Point } from "../src/layout";
 import { along, measure } from "../src/motion";
-import { GRID, join, PIECE, snap, stretches } from "../src/pieces";
+import { fits, GRID, half, join, PIECE, snap, stretches } from "../src/pieces";
 
 // The edit the sandbox's first click makes: lint, run by an agent, between new
 // and review on wharf's default track.
@@ -1120,24 +1120,30 @@ describe("where a platform of a placed track can stand", () => {
     expect(l.platforms.map(middleOf)).toEqual(Object.values(put));
   });
 
-  test("it gives back a spot that the pieces serve: an S, 9 below and 9 right of the previous piece's exit, a straight, and a loop", () => {
+  test("it gives back a spot that the pieces serve: an S, 9 below and 9 right of the previous piece's exit, a shift, a straight, and a loop", () => {
     // new's exit is (6, 12): the entry 9 below and 9 right of it is (15, 21), and lint's middle 6 on.
     expect(lint(at(21, 21))).toEqual(at(21, 21));
     // Level with new, a straight; and a bigger S.
     expect(lint(at(21, 12))).toEqual(at(21, 12));
     expect(lint(at(24, 24))).toEqual(at(24, 24));
+    // 3 below and 9 right of it, a shift: it takes 6 along; and the least a step across takes, 3 along.
+    expect(lint(at(21, 15))).toEqual(at(21, 15));
+    expect(lint(at(15, 13.5))).toEqual(at(15, 13.5));
     // 18 below new's exit and to the left of it, a loop from new, and an S on to review.
     expect(lint(at(-3, 30))).toEqual(at(-3, 30));
   });
 
   test("it refuses a spot the pieces cannot join to the platform before it or to the one after it", () => {
-    // 6 below new's exit is under two turns, 3 below it is not level.
+    // 6 below new's exit takes 12 along as a shift, and has 9, and is under two turns for an S; 3 below it takes 6 along, and has 3.
     expect(lint(at(21, 18))).toBeUndefined();
-    expect(lint(at(21, 15))).toBeUndefined();
+    expect(lint(at(15, 15))).toBeUndefined();
+    expect(lint(at(12, 13.5))).toBeUndefined();
     // A loop is 18 across the track and none ahead: 15 across is neither a loop nor an S.
     expect(lint(at(-3, 27))).toBeUndefined();
-    // The join on to review counts as well: its entry is 3 below lint's exit.
-    expect(lint(at(21, 21), laid({ [key("review")]: at(45, 24) }))).toBeUndefined();
+    // The join on to review counts as well: its entry is 3 below lint's exit, and 3 along it, short of the 6 a shift takes.
+    expect(lint(at(21, 21), laid({ [key("review")]: at(36, 24) }))).toBeUndefined();
+    // 3 more along, and the shift is there.
+    expect(lint(at(21, 21), laid({ [key("review")]: at(39, 24) }))).toEqual(at(21, 21));
   });
 
   test("it refuses a spot whose slab is on another platform's, or within a unit of it, and takes the next step clear of it", () => {
@@ -1197,6 +1203,7 @@ describe("where a platform of a placed track can stand", () => {
   test("a platform that is not there has no spot, and a track in a row, which nothing put, is asked about as it stands", () => {
     expect(placeAt(l, key("ghost"), at(0, 0))).toBeUndefined();
     expect(placeNear(l, key("ghost"), at(0, 0))).toBeUndefined();
+    expect(placeDrag(l, key("ghost"), at(0, 0), put)).toBeUndefined();
     const row = layout(played.yard, played.layout);
     expect(row.tracks[0]!.path).toBeUndefined();
     const slot = middleOf(row.platforms.find((p) => p.stage === "lint")!);
@@ -1301,5 +1308,107 @@ describe("where a platform of a placed track can stand", () => {
     expect(lint(found, three)).toEqual(found);
     // A spot it has is the spot it keeps.
     expect(placeNear(l, key("lint"), at(21, 21))).toEqual(at(21, 21));
+  });
+
+  describe("dragged along the track", () => {
+    // The same track level at pitch 12, as the page starts it: each piece's exit
+    // is the next one's entry, and a slab is 2.6 from the next.
+    const flat = { [key("new")]: at(0, 12), [key("lint")]: at(12, 12), [key("review")]: at(24, 12), [key("merged")]: at(36, 12) };
+    const level = (over: Record<string, Point> = {}, on: Played = played) => layout(on.yard, on.layout, undefined, {}, [], { ...flat, ...over });
+    // What a drag of the stage to a spot gives: on the track as the last step of the drag left it, and from where it began.
+    const drag = (stage: string, to: Point, on = level(), from: Record<string, Point> = flat) => placeDrag(on, key(stage), to, from);
+
+    test("the track is level, every join of no length", () => {
+      const on = level();
+      expect(on.platforms.map(middleOf)).toEqual(Object.values(flat));
+      expect(stretches(on.tracks[0]!.path!)).toHaveLength(1);
+      expect(on.platforms.every((p) => p.piece![1].x - p.piece![0].x === 12)).toBe(true);
+    });
+
+    test("a spot that the pieces serve is the one spot, and the platforms after it stay where they stood", () => {
+      expect(drag("lint", at(12, 12))).toEqual({ [key("lint")]: at(12, 12) });
+      // 18 below: a loop out of new's exit and another up into review's entry, with nothing to push.
+      expect(drag("lint", at(12, 30))).toEqual({ [key("lint")]: at(12, 30) });
+    });
+
+    test("a platform dragged off its row is pushed right as far as the shift or the S takes, and the platforms after it with it, all by as much", () => {
+      // [across the row, where lint stands, how far the rest are pushed]. A step across takes 3 along: lint's entry is 3 past new's exit; its exit is
+      // 3 short of review's entry, which is 6 on, as lint is, so review has to move 6, and merged with it.
+      for (const [down, x, by] of [[1.5, 15, 6], [3, 18, 12], [4.5, 21, 18], [7.5, 27, 30], [9, 21, 18], [12, 21, 18], [-1.5, 15, 6], [-4.5, 21, 18]] as const) {
+        const spots = { [key("lint")]: at(x, 12 + down), [key("review")]: at(24 + by, 12), [key("merged")]: at(36 + by, 12) };
+        expect(drag("lint", at(12, 12 + down)), `${down}`).toEqual(spots);
+        // As the page asks, from the start of the drag, and as a test without it would: the platforms are where they stand.
+        expect(drag("lint", at(12, 12 + down), level(), {}), `${down}`).toEqual(spots);
+      }
+    });
+
+    test("dragged along its row it goes no further left than the platform before it, which never moves, and takes the ones after it along as it goes right", () => {
+      expect(drag("lint", at(0, 12))).toEqual({ [key("lint")]: at(12, 12) });
+      expect(drag("lint", at(6, 12))).toEqual({ [key("lint")]: at(12, 12) });
+      // A piece is no nearer the next one's than its own length: right of where it was, the ones after it stand a piece on.
+      expect(drag("lint", at(24, 12))).toEqual({ [key("lint")]: at(24, 12), [key("review")]: at(36, 12), [key("merged")]: at(48, 12) });
+      expect(drag("lint", at(30, 12))).toEqual({ [key("lint")]: at(30, 12), [key("review")]: at(42, 12), [key("merged")]: at(54, 12) });
+    });
+
+    test("the first platform has none before it to be pushed by, and pushes the rest; the last has none after it", () => {
+      // new 1.5 down: its exit is (6, 13.5), and lint's entry is 3 on to it: all three after it move 3.
+      expect(drag("new", at(0, 13.5))).toEqual({ [key("new")]: at(0, 13.5), [key("lint")]: at(15, 12), [key("review")]: at(27, 12), [key("merged")]: at(39, 12) });
+      // merged 1.5 down: its entry is 3 on from review's exit, (30, 12).
+      expect(drag("merged", at(36, 13.5))).toEqual({ [key("merged")]: at(39, 13.5) });
+    });
+
+    test("a platform with bays has a longer piece, and is pushed by that: its entry is a shift past the exit before it, and its exit is as far short of the next entry", () => {
+      const two = level({}, play(grown().two, pageAlias));
+      expect(two.platforms.find((p) => p.stage === "lint")!.piece).toEqual([at(3, 12), at(21, 12)]);
+      // new's exit is (6, 12): the piece reaches half(2), 9, either side of lint's middle, and the shift takes 3: lint is at 6 + 9 + 3, and its exit, at 27, is 3 short of review's, which is 12 on.
+      expect(drag("lint", at(12, 13.5), two)).toEqual({ [key("lint")]: at(6 + half(2) + 3, 13.5), [key("review")]: at(36, 12), [key("merged")]: at(48, 12) });
+      // A piece of one bay, the same drag: 6 and 3, and the others move 6.
+      expect(drag("lint", at(12, 13.5))).toEqual({ [key("lint")]: at(6 + half(1) + 3, 13.5), [key("review")]: at(30, 12), [key("merged")]: at(42, 12) });
+    });
+
+    test("it gives none where the pieces cannot serve it: another track's slab in the way of the platform or of one it pushes, the head of the board, the left edge", () => {
+      // Another platform's slab where lint is pushed to, (15, 13.5), and where review is, (30, 12): lint at (12, 13.5) is pushed, and the slab is in the way.
+      expect(drag("lint", at(12, 13.5), among(level(), elsewhere(at(15, 13.5))))).toBeUndefined();
+      expect(drag("lint", at(12, 13.5), among(level(), elsewhere(at(30, 12))))).toBeUndefined();
+      // Clear of both, it is the same push.
+      expect(drag("lint", at(12, 13.5), among(level(), elsewhere(at(30, 30))))).toEqual(drag("lint", at(12, 13.5)));
+      // The board's head is 4 below its top: an S up to 3 runs into it, and a shift up to 4.5 does not.
+      expect(drag("lint", at(12, 3))).toBeUndefined();
+      expect(drag("lint", at(12, 4.5))).toEqual({ [key("lint")]: at(27, 4.5), [key("review")]: at(24 + 30, 12), [key("merged")]: at(36 + 30, 12) });
+      // The first platform has its headshunt before its piece, and it stays on the board as it does for placeAt.
+      expect(drag("new", at(-4.5, 12))).toBeUndefined();
+      expect(drag("new", at(-3, 12))).toEqual({ [key("new")]: at(-3, 12) });
+    });
+
+    test("a finger that goes back has the platforms back: the answer is the same whatever the last step pushed them to, and they stand where the drag began", () => {
+      const pushed = drag("lint", at(12, 16.5))!;
+      expect(pushed).toEqual({ [key("lint")]: at(21, 16.5), [key("review")]: at(42, 12), [key("merged")]: at(54, 12) });
+      const after = level(pushed);
+      // Onto review's first spot, which lint's step before left empty, and back on its row among them.
+      for (const want of [at(12, 12), at(12, 13.5), at(24, 12), at(12, 30), at(30, 15), at(12, 3), at(12, 16.5)]) {
+        expect(drag("lint", want, after), `${want.x},${want.z}`).toEqual(drag("lint", want));
+      }
+      expect({ ...flat, ...drag("lint", at(12, 12), after) }).toEqual(flat);
+    });
+
+    test("whatever it gives, the pieces serve: each spot among the others, each join of the track, and the platforms before the dragged one are not moved", () => {
+      const order = ["new", "lint", "review", "merged"];
+      const on = level();
+      const given = JSON.stringify(on);
+      for (const stage of order) {
+        for (const x of [0, 6, 12, 24, 36, 48]) {
+          for (const z of [3, 6, 12, 13.5, 15, 21, 30]) {
+            const spots = drag(stage, at(x, z), on);
+            if (spots === undefined) continue;
+            const where = `${stage} ${x},${z}`;
+            const after = level(spots);
+            for (const [k, spot] of Object.entries(spots)) expect(placeAt(after, k, spot), `${where} ${k}`).toEqual(spot);
+            expect(Object.keys(spots).every((k) => order.indexOf(k.split("/")[2]!) >= order.indexOf(stage)), where).toBe(true);
+            for (let i = 1; i < after.platforms.length; i++) expect(fits(after.platforms[i - 1]!.piece![1], after.platforms[i]!.piece![0]), `${where} ${i}`).toBe(true);
+          }
+        }
+      }
+      expect(JSON.stringify(on)).toBe(given);
+    });
   });
 });

@@ -3070,4 +3070,36 @@ describe("the mark on a slab", () => {
       expect(material.color.getHex()).toBe(accents.blue);
     }
   });
+
+  test("a refused show is the chocks' orange, wherever it is and at either hour, and the next plain show is the blue of the hour again", () => {
+    const mark = new SlabMark();
+    const { material } = mark.root;
+    for (const [dark, blue] of [[true, 0x89b4fa], [false, 0x1e66f5]] as const) {
+      mark.dress(dark);
+      expect(material.color.getHex()).toBe(blue);
+      mark.show({ x: 4.5, z: 13.4 }, true);
+      expect(material.color.getHex()).toBe(tint.chock);
+      expect(mark.root.visible).toBe(true);
+      expect(mark.root.position.toArray()).toEqual([4.5, PLATFORM_HEIGHT + GRID_Y, 13.4]);
+      // A plain show, on the same slab or another, is blue; so is one that hides it.
+      mark.show({ x: 4.5, z: 13.4 });
+      expect(material.color.getHex()).toBe(blue);
+      mark.show({ x: 7.5, z: 13.4 }, true);
+      mark.show();
+      expect(mark.root.visible).toBe(false);
+      expect(material.color.getHex()).toBe(blue);
+    }
+  });
+
+  test("the hour turning changes the blue and leaves a refusal as it was", () => {
+    const mark = new SlabMark();
+    const { material } = mark.root;
+    mark.dress(false);
+    mark.show({ x: 0, z: 1.4 }, true);
+    mark.dress(true);
+    expect(material.color.getHex()).toBe(tint.chock);
+    // The blue it gives back is the new hour's.
+    mark.show({ x: 0, z: 1.4 });
+    expect(material.color.getHex()).toBe(0x89b4fa);
+  });
 });

@@ -4,15 +4,15 @@
 // when it is dragged, and the description with a stage added, renamed or taken
 // off, or with a way back given to one added stage or taken from it, or with the
 // number of beads an agent stage works at once set. Nothing here draws or
-// plays: the page asks where (between, platformAt, added, pressed, placeAt,
-// placeNear) and what a card has to offer (earlier, linksOf, limitOf), changes
-// the description (addStage, renameStage, removeStage, addLink, removeLink,
-// setLimit) and plays the day again.
+// plays: the page asks where (between, platformAt, added, pressed, placeDrag,
+// placeAt, placeNear) and what a card has to offer (earlier, linksOf, limitOf),
+// changes the description (addStage, renameStage, removeStage, addLink,
+// removeLink, setLimit) and plays the day again.
 
 import { chance, leads, step, type Description, type Group, type Spec } from "./demo";
 import { BOARD_HEAD, flowIndex, HEADSHUNT, isSiding, PLATFORM_LENGTH, PLATFORM_WIDTH, PLATFORM_Z, travelOrder, type Board, type Layout, type Platform, type Point, type Track } from "./layout";
 import { along, apart } from "./motion";
-import { bays, entryOf, fits, GRID, join, PIECE, snap } from "./pieces";
+import { bays, entryOf, fits, GRID, join, need, PIECE, snap } from "./pieces";
 import type { Flow, Route, Stage } from "./yard";
 
 // What runs a stage: a session of an agent, a person, or a script.
@@ -502,6 +502,13 @@ const pieceOf = (p: Platform): [Point, Point] => {
   return p.piece ?? [{ x: x - PIECE, z }, { x: x + PIECE, z }];
 };
 
+// How far a platform's piece reaches either side of its middle: as far as its
+// bays make it.
+function reachOf(p: Platform): number {
+  const [near, far] = pieceOf(p);
+  return (far.x - near.x) / 2;
+}
+
 // Where a platform's piece begins on a placed track's path: the index of its
 // entry, which its exit follows (pieces.ts entryOf). A platform that is not on
 // the path comes after those that are.
@@ -622,10 +629,13 @@ export function row(l: Layout): Record<string, Point> {
 // platform before it on its track ends, and where the piece of the one after it
 // begins (the joins run between them and its own piece), whether it is the
 // track's first (its headshunt lies before it), and the board its track is on.
+// `placeDrag` also needs the platforms after it on its track's main line, for it
+// moves them.
 interface Around {
   platform: Platform;
   prev?: Point;
   next?: Point;
+  later: Platform[];
   first: boolean;
   board: Board;
 }
@@ -639,7 +649,7 @@ function around(l: Layout, key: string): Around | undefined {
   const i = line.indexOf(platform);
   if (i < 0) return undefined;
   const [before, after] = [line[i - 1], line[i + 1]];
-  return { platform, ...(before ? { prev: pieceOf(before)[1] } : {}), ...(after ? { next: pieceOf(after)[0] } : {}), first: i === 0, board };
+  return { platform, ...(before ? { prev: pieceOf(before)[1] } : {}), ...(after ? { next: pieceOf(after)[0] } : {}), later: line.slice(i + 1), first: i === 0, board };
 }
 
 // A stretch of the ground, as the x and the z it covers.
@@ -707,17 +717,16 @@ const bayed = (p: Platform) => p.bays?.length ?? 1;
 // cross another and pass under a platform: nothing looks for a way round.
 function standsAt(l: Layout, { platform, prev, next, first, board }: Around, middle: Point): boolean {
   const slab = middle.z + PLATFORM_Z;
-  if (l.platforms.some((o) => o !== platform && Math.abs(o.at.x - middle.x) < PLATFORM_LENGTH + MARGIN && Math.abs(o.at.z - slab) < PLATFORM_WIDTH + MARGIN)) return false;
+  if (l.platforms.some((o) => o.key !== platform.key && Math.abs(o.at.x - middle.x) < PLATFORM_LENGTH + MARGIN && Math.abs(o.at.z - slab) < PLATFORM_WIDTH + MARGIN)) return false;
   const [here, mine] = [slabGround({ x: middle.x, z: slab }), baysGround(middle, bayed(platform))];
   for (const o of l.platforms) {
-    if (o === platform) continue;
+    if (o.key === platform.key) continue;
     const theirs = baysGround(middleOf(o), bayed(o));
     const other = slabGround(o.at);
     if ((mine && overlap(mine, other)) || turnoutOverlaps(middle, bayed(platform), other)) return false;
     if ((theirs && overlap(theirs, here)) || turnoutOverlaps(middleOf(o), bayed(o), here)) return false;
   }
-  const [near, far] = pieceOf(platform);
-  const reach = (far.x - near.x) / 2;
+  const reach = reachOf(platform);
   const entry = { x: middle.x - reach, z: middle.z };
   const exit = { x: middle.x + reach, z: middle.z };
   if ((prev && !fits(prev, entry)) || (next && !fits(exit, next))) return false;
@@ -735,6 +744,57 @@ function standsAt(l: Layout, { platform, prev, next, first, board }: Around, mid
 export function placeAt(l: Layout, key: string, middle: Point): Point | undefined {
   const at = around(l, key);
   return at !== undefined && standsAt(l, at, middle) ? middle : undefined;
+}
+
+// The platform with its rail's middle at a spot, as a layout would stand it
+// there: its slab, its front, its piece and its bays go with it.
+function movedTo(p: Platform, to: Point): Platform {
+  const [dx, dz] = [to.x - p.at.x, to.z - p.front.z];
+  const by = (q: Point): Point => ({ x: q.x + dx, z: q.z + dz });
+  const piece = p.piece && ([by(p.piece[0]), by(p.piece[1])] satisfies [Point, Point]);
+  return { ...p, at: by(p.at), front: by(p.front), ...(piece ? { piece } : {}), ...(p.bays ? { bays: p.bays.map(by) } : {}) };
+}
+
+// The spots to set for a platform dragged to `want`, by platform key: its own,
+// and each platform after it on its track's main line that moved; none where the
+// pieces cannot serve it. `from` is where the platforms stood when the drag
+// began, and the platforms after this one are laid from there at every step: `l`
+// is the layout of the drag's last step, which may have pushed them, and a push
+// that is not asked for again is undone, as a finger that goes back has them back.
+//
+// Where the platform stands at `want` (standsAt) it is the one spot, and the
+// platforms after it are where they stood. Where it does not, it is pushed right:
+// to where its piece begins as far past the exit of the platform before it as the
+// pieces need for the offset across (need), or where it was wanted if that is
+// further. The platform before it never moves. The platforms after it are pushed
+// right as far as the next one's entry needs to stand clear of its exit, all by
+// the same amount, so that the joins between them stay as they were. The spots
+// are asked for as standsAt asks them, among the platforms where they would
+// stand: for the platform, its slab and bays clear of the others, its joins to
+// its neighbours, and its piece on the board; for each one that moved, the slab,
+// the bays and the board, its joins being as they were, moved alike.
+export function placeDrag(l: Layout, key: string, want: Point, from: Record<string, Point>): Record<string, Point> | undefined {
+  const at = around(l, key);
+  if (at === undefined) return undefined;
+  const { platform, prev, later, board } = at;
+  const stood = (p: Platform): Point => from[p.key] ?? middleOf(p);
+  // A platform after this one pushed `by` right of where it stood, and its entry.
+  const pushed = (p: Platform, by: number): Point => ({ x: stood(p).x + by, z: stood(p).z });
+  const entry = (p: Platform, by: number): Point => ({ x: pushed(p, by).x - reachOf(p), z: stood(p).z });
+  const [after] = later;
+  // Whether the platform stands at a spot, and each platform after it, pushed that far, stands clear.
+  const serves = (spot: Point, by: number): boolean => {
+    const laid = { ...l, platforms: l.platforms.map((p) => (p.key === key ? movedTo(p, spot) : later.includes(p) ? movedTo(p, pushed(p, by)) : p)) };
+    if (!standsAt(laid, { ...at, next: after && entry(after, by) }, spot)) return false;
+    return by === 0 || later.every((p) => standsAt(laid, { platform: p, later: [], first: false, board }, pushed(p, by)));
+  };
+  if (serves(want, 0)) return { [key]: want };
+
+  const reach = reachOf(platform);
+  const spot: Point = { x: prev ? Math.max(want.x, prev.x + reach + need(want.z - prev.z)) : want.x, z: want.z };
+  const by = after ? Math.max(0, spot.x + reach + need(stood(after).z - spot.z) - entry(after, 0).x) : 0;
+  if (!serves(spot, by)) return undefined;
+  return { [key]: spot, ...Object.fromEntries(by > 0 ? later.map((p) => [p.key, pushed(p, by)]) : []) };
 }
 
 // The first spot the platform with this key can stand at, looking outward from

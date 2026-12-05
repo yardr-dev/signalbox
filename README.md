@@ -61,8 +61,10 @@ the stage could work. The day plays again
 on the changed track. The two ends of the track stay as
 they are. A faint grid lies on the ground. A press on a platform outlines it at
 once, and a mouse over one shows an open hand; a drag moves it a step of the
-grid at a time, to the places the track's straights and quarter
-turns can reach: the track lays itself round it, a stage keeps its place when
+grid at a time, to the places the track's straights, short S-curves and quarter
+turns can reach: the track lays itself round it, the stages after it move
+along where the track needs room, and a place that no piece can serve shows
+an orange frame under the finger instead. A stage keeps its place when
 you rename it, add one or take one off, and a drag on empty ground still pans.
 Once you have added a stage, the bar has a "Take this line" button.
 It saves the track as a yardr line, `sandbox.tar`, and shows the three commands

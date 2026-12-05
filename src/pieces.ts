@@ -2,8 +2,9 @@
 // platforms they can join: pure, like layout.ts and motion.ts, and nothing of
 // three.js. A visitor puts each stage's platform on a grid and the track
 // between two lays itself from fixed pieces, like a toy train set's: straights,
-// and quarter turns of one radius. Only the order of the track is the flow;
-// where the pieces lie means nothing to the yard.
+// quarter turns of one radius, and the S-curve of a siding's points. Only the
+// order of the track is the flow; where the pieces lie means nothing to the
+// yard.
 //
 // Each platform owns a straight piece under it, PIECE either side of its rail's
 // middle: today's cell of a platform in a row, so a track with every piece in
@@ -12,6 +13,9 @@
 // left end (the entry), there is one join or none, by how far the entry lies
 // from the exit across the track (dz) and along it (dx):
 //   straight  dz = 0, dx >= 0: a straight from one to the other.
+//   shift     0 < |dz| < 2r, dx >= 2|dz|: one S-curve (curve), the points of a
+//             siding, which shifts 1 across for 2 along: a bigger shift is a
+//             gentler curve, and no turn of the radius r is in it.
 //   S         |dz| >= 2r, dx >= 2r: a turn to run along z, a straight, a turn
 //             back to run along x, a straight to the entry. Two quarter turns.
 //   loop      |dz| >= 4r, dx <= 0, the next platform to the left or straight
@@ -19,8 +23,8 @@
 //             a turn to run along z, a straight, a turn to run along x into
 //             the entry. Four quarter turns.
 //   none      any other offset.
-// A loop or an S may cross another track or pass under a platform: nothing here
-// looks for a way round anything.
+// A shift, an S or a loop may cross another track or pass under a platform:
+// nothing here looks for a way round anything.
 //
 // A platform that works more than one bead at once has bays: straights one step
 // of the grid apart, the platform's own rail the first, each reached and left by
@@ -99,13 +103,15 @@ export function snap(p: Point): Point {
   return { x: Math.round(p.x / GRID) * GRID + 0, z: Math.round(p.z / GRID) * GRID + 0 };
 }
 
-type Join = "straight" | "S" | "loop";
+type Join = "straight" | "shift" | "S" | "loop";
 
-// Which join an exit and an entry have, if any.
+// Which join an exit and an entry have, if any. A shift is tried before an S,
+// and the two do not overlap: a shift is under two turns across, an S from two.
 function rule(e: Point, n: Point): Join | undefined {
   const dz = n.z - e.z;
   const dx = n.x - e.x;
   if (dz === 0) return dx >= 0 ? "straight" : undefined;
+  if (Math.abs(dz) < 2 * TURN_RADIUS && dx >= 2 * Math.abs(dz)) return "shift";
   if (Math.abs(dz) >= 2 * TURN_RADIUS && dx >= 2 * TURN_RADIUS) return "S";
   if (Math.abs(dz) >= 4 * TURN_RADIUS && dx <= 0) return "loop";
   return undefined;
@@ -114,6 +120,16 @@ function rule(e: Point, n: Point): Join | undefined {
 // Whether the pieces can join an exit to an entry.
 export function fits(e: Point, n: Point): boolean {
   return rule(e, n) !== undefined;
+}
+
+// The least dx that a join takes at an offset of dz across the track, for an
+// entry that lies ahead of the exit: none for a straight, 2|dz| for a shift,
+// and two turns from the offset an S begins at. A loop, which takes an entry
+// that is not ahead, is not counted: this is how far ahead of one platform to
+// put the next, as a page that pushes stages right to make room asks it.
+export function need(dz: number): number {
+  const across = Math.abs(dz);
+  return across === 0 ? 0 : across < 2 * TURN_RADIUS ? 2 * across : 2 * TURN_RADIUS;
 }
 
 // A quarter of a circle about its centre, from one end to the other, sampled
@@ -157,6 +173,9 @@ export function join(e: Point, n: Point): Point[] | undefined {
   switch (rule(e, n)) {
     case "straight":
       return chain([e, n]);
+    case "shift":
+      // Sampled as the turns are, so the rails sweep these very points.
+      return curve(e, n, SAMPLE);
     case "S": {
       // The first turn runs from e to the point `out`, heading along z, round
       // `centre`; the second from `back` to `onto`, heading along x again.

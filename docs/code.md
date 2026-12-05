@@ -112,9 +112,18 @@
   its bays make it, its bays, those joins and, for the first platform, its
   headshunt stay on its board, in from its left edge and below its head, for
   a board grows right and down only. A join may cross another track or pass under a platform.
-  `placeNear` looks outward from a spot, in rings of one step of the grid up
-  to 40, for the first spot `placeAt` accepts: where a stage added to a
-  placed track stands. `row` puts the platforms of every track level in a row,
+  `placeDrag` is what a drag asks: the spots to set for a platform dragged to
+  a spot, its own and those of the platforms after it on its track, or none
+  where the pieces cannot serve it. Where `placeAt` accepts the spot it is the
+  one; where not, the platform is pushed right to where its piece begins as
+  far past the previous exit as `need` says for the offset across, and the
+  platforms after it with it, all by as much as the next entry needs, so that
+  the joins between them stay as they were. The previous platform never moves.
+  The platforms after it are laid from where they stood when the drag began
+  (its `from`), not from the layout of the step before, so that a finger that
+  goes back has them back. `placeNear` looks outward from a spot, in rings of
+  one step of the grid up to 40, for the first spot `placeAt` accepts: where
+  a stage added to a placed track stands. `row` puts the platforms of every track level in a row,
   each piece beginning where the one before it ends, as long as its bays make
   it: the spots a page gives `layout` as `placed` until its visitor moves a
   platform by hand. `middleOf` is a platform's rail middle.
@@ -205,8 +214,11 @@
 - `src/pieces.ts`: the track pieces on a grid of 1.5, pure, with no three.js:
   a straight under each platform, and quarter turns of one radius, 4.5. The
   rule says which offsets between two platforms they can join: level (a
-  straight), two turns or more across and ahead (an S), four across and not
-  ahead (a loop), and no other. `layout` takes where a page has put platforms
+  straight), under two turns across and ahead by twice as much as across (a
+  shift: one S-curve, `curve`, a step across for two along at the least),
+  two turns or more across and two ahead (an S), four across and not ahead
+  (a loop), and no other. `need` says how far ahead of an exit an entry to its
+  right has to lie for a join at an offset across. `layout` takes where a page has put platforms
   (`placed`, by platform key) and lays the main line of such a flow through
   them as `Track.path`, which `draw` lays as tiles and swept turns. The
   sandbox page puts them, as a visitor drags a stage; the yard page puts
@@ -318,7 +330,9 @@
   meshes only. `SlabMark` is the sandbox's frame for a platform's slab: one
   flat mesh, `PLATFORM_LENGTH` by `PLATFORM_WIDTH` outside and 0.15 wide, a
   hair over the slab's top, in the accent blue of the hour (`accentAt` in
-  `src/palette.ts`) and not lit. The page holds it as it does `Grid`.
+  `src/palette.ts`) and not lit; `show(at, true)` is a refusal, in the
+  chocks' orange (`fault.chock`), and the next plain `show` gives the blue
+  back. The page holds it as it does `Grid`.
   `src/view.ts` is
   how a yard is looked at, for both pages: the scene with its ground, the
   light of the sky and the sun with its shadows, the camera that looks down
@@ -394,8 +408,14 @@
   platform of the main line, not on a plus, is a drag of it once the pointer
   is past the slop, 5 px with a mouse and 10 with a finger: the controls stop
   panning, the card closes, and the platform follows the pointer in steps of
-  the grid to the spots `placeAt` accepts, and stays at the last one where it
-  refuses. A second finger does not move it. The press shows the platform it
+  the grid to the spots `placeDrag` gives: off its line by a shift or an S,
+  with the platforms after it pushed right where the pieces need room, each
+  step laid from where the drag began so that a finger that goes back has
+  them back, and the platforms stay where the drag leaves them. Where the
+  pieces cannot serve the spot, the platform stays at the last one it was
+  given and the same `SlabMark` shows the spot under the finger, refused, in
+  the chocks' orange, until the finger is at a spot that can be served; the
+  mark is blue on the platform again then. A second finger does not move it. The press shows the platform it
   caught at once, with no hold, by a `SlabMark` on its slab, in the hour's
   blue: it follows the platform as it moves, and goes on release or cancel;
   a press that caught none, or a second finger, shows none. A mouse over a

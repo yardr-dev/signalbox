@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { PLATFORM_LENGTH, STAGE_PITCH, type Point } from "../src/layout";
 import { along, heading, measure } from "../src/motion";
-import { bayed, BAY_RUN, bays, curve, entryOf, fits, GRID, half, join, PIECE, snap, stretches, through, TURN_RADIUS } from "../src/pieces";
+import { bayed, BAY_RUN, bays, curve, entryOf, fits, GRID, half, join, need, PIECE, snap, stretches, through, TURN_RADIUS } from "../src/pieces";
 
 const r = TURN_RADIUS;
 const quarter = (Math.PI / 2) * r;
@@ -83,6 +83,17 @@ const LOOPS = [
   { dz: -30, dx: -1.5 },
 ];
 const BOTH = [...S, ...LOOPS];
+// A shift, from one across for two along: the entry is under two turns across,
+// twice as far ahead as across or more. Up the page too, and some that go far.
+const SHIFTS = [
+  { dz: 1.5, dx: 3 },
+  { dz: -1.5, dx: 3 },
+  { dz: 4.5, dx: 9 },
+  { dz: -7.5, dx: 15 },
+  { dz: 3, dx: 30 },
+];
+// Every join but the straight: what a way of turns is checked over.
+const ANY = [...BOTH, ...SHIFTS];
 
 describe("the grid and the pieces", () => {
   test("a turn's radius is three grid steps and a platform's half piece four, so their ends and centres fall on the grid", () => {
@@ -133,10 +144,14 @@ describe("snap", () => {
 });
 
 describe("which offsets the pieces can join", () => {
-  test("level and not behind is a straight; far enough across and ahead an S; far enough across and not ahead a loop; no other offset", () => {
+  test("level and not behind is a straight; under two turns across and twice as far ahead a shift; far enough across and ahead an S; far enough across and not ahead a loop; no other offset", () => {
     // The rule in its own words, read at every grid offset within eighteen
     // steps either way.
-    const joins = (dz: number, dx: number) => (dz === 0 ? dx >= 0 : (Math.abs(dz) >= 2 * r && dx >= 2 * r) || (Math.abs(dz) >= 4 * r && dx <= 0));
+    const joins = (dz: number, dx: number) => {
+      const across = Math.abs(dz);
+      if (dz === 0) return dx >= 0;
+      return (across < 2 * r && dx >= 2 * across) || (across >= 2 * r && dx >= 2 * r) || (across >= 4 * r && dx <= 0);
+    };
     for (let dz = -18 * GRID; dz <= 18 * GRID; dz += GRID) {
       for (let dx = -18 * GRID; dx <= 18 * GRID; dx += GRID) {
         const n = at(dx, dz);
@@ -146,16 +161,42 @@ describe("which offsets the pieces can join", () => {
     }
   });
 
-  test("refuses less than two turns across, an S with less than two turns ahead, and a loop with less than four turns across", () => {
+  test("refuses a shift with less than twice its width ahead, an S with less than two turns ahead, and a loop with less than four turns across", () => {
+    // 6 across takes 12 ahead as a shift, and is under two turns for an S.
     expect(join(here, at(9, 6))).toBeUndefined();
     expect(join(here, at(6, 9))).toBeUndefined();
     expect(join(here, at(0, 12))).toBeUndefined();
     // Straight below at two turns is no S, nothing lies ahead of it, and no loop yet.
     expect(join(here, at(0, 9))).toBeUndefined();
-    // Level but behind, and only a little off level.
+    // Level but behind, and a step off level with less than two steps ahead of it, or none.
     expect(join(here, at(-1.5, 0))).toBeUndefined();
-    expect(join(here, at(12, 1.5))).toBeUndefined();
-    for (const n of [at(9, 6), at(6, 9), at(0, 12), at(0, 9), at(-1.5, 0), at(12, 1.5)]) expect(fits(here, n)).toBe(false);
+    expect(join(here, at(1.5, 1.5))).toBeUndefined();
+    expect(join(here, at(0, 1.5))).toBeUndefined();
+    for (const n of [at(9, 6), at(6, 9), at(0, 12), at(0, 9), at(-1.5, 0), at(1.5, 1.5), at(0, 1.5)]) expect(fits(here, n)).toBe(false);
+  });
+
+  test("a shift takes twice its width ahead: 3 for a step across, 9 for 4.5, and from 9 across an S, which takes 9 ahead", () => {
+    // Just short and just enough, then where the S begins and a loop.
+    for (const [n, joined] of [[at(2, 1.5), false], [at(3, 1.5), true], [at(8, 4.5), false], [at(9, 4.5), true], [at(9, 9), true], [at(0, 18), true]] as const) {
+      expect(fits(here, n), `${n.x},${n.z}`).toBe(joined);
+      expect(join(here, n) !== undefined, `${n.x},${n.z}`).toBe(joined);
+    }
+    // Up the page the same, and the last shift, 7.5 across, is the longest: 15 ahead.
+    expect(fits(here, at(3, -1.5))).toBe(true);
+    expect(fits(here, at(2.9, -1.5))).toBe(false);
+    expect(fits(here, at(15, 7.5))).toBe(true);
+    expect(fits(here, at(13.5, 7.5))).toBe(false);
+  });
+
+  test("need is the least that an entry ahead of the exit lies from it across a given offset: the rule's own edge", () => {
+    expect([0, 1.5, 4.5, 9].map(need)).toEqual([0, 3, 9, 9]);
+    // Either way across, the shifts' widest, and the S that is no wider for being further across.
+    expect([-1.5, -4.5, 7.5, 12, 18, -27].map(need)).toEqual([3, 9, 15, 9, 9, 9]);
+    // Where need says a join is there, and a step short of it none is: at every offset across within eighteen steps.
+    for (let dz = -18 * GRID; dz <= 18 * GRID; dz += GRID) {
+      expect(fits(here, at(need(dz), dz)), `${dz}`).toBe(true);
+      expect(fits(here, at(need(dz) - GRID, dz)), `${dz}`).toBe(false);
+    }
   });
 
   test("a place that is no number joins nothing", () => {
@@ -210,6 +251,40 @@ describe("a join", () => {
     expect(measure(way)).toBeCloseTo(4 * quarter, 2);
   });
 
+  test("a shift is one sampled S-curve from the exit to the entry: the siding's points, flat at both ends", () => {
+    const n = at(3, 1.5);
+    const way = join(here, n)!;
+    expect(way[0]).toEqual(here);
+    expect(way.at(-1)).toEqual(n);
+    // The curve of the points, sampled as a turn is: every 0.05 or finer, so its rails are swept along these points.
+    expect(way).toEqual(curve(here, n, 0.05));
+    // Its middle is the middle of the shift, and it lies between the exit and the entry, going ahead and across all the way.
+    const middle = way[(way.length - 1) / 2]!;
+    expect(middle.x).toBeCloseTo(1.5, 12);
+    expect(middle.z).toBeCloseTo(0.75, 12);
+    for (let i = 1; i < way.length; i++) {
+      expect(way[i]!.x, `${i}`).toBeGreaterThan(way[i - 1]!.x);
+      expect(way[i]!.z, `${i}`).toBeGreaterThan(way[i - 1]!.z);
+    }
+    // It is one turn, with no straight.
+    expect(stretches(way).map((s) => s.turn)).toEqual([true]);
+  });
+
+  test("a shift is steeper the shorter it is for its width, 45 degrees half way at the least, and the one up the page is the one down it, turned over", () => {
+    for (const { dz, dx } of SHIFTS) {
+      const way = join(here, at(dx, dz))!;
+      const legs = way.slice(1).map((p, i) => Math.abs(heading(way[i]!, p)));
+      // The slope of the S's middle is twice the shift over the run, and it is the steepest.
+      expect(Math.tan(Math.max(...legs)), `${dx},${dz}`).toBeCloseTo((2 * Math.abs(dz)) / dx, 2);
+      expect(Math.max(...legs), `${dx},${dz}`).toBeLessThanOrEqual(Math.PI / 4 + 1e-9);
+      const mirror = join(here, at(dx, -dz))!;
+      mirror.forEach((p, i) => {
+        expect(p.x).toBeCloseTo(way[i]!.x, 12);
+        expect(p.z).toBeCloseTo(-way[i]!.z, 12);
+      });
+    }
+  });
+
   test("each is as long as its pieces", () => {
     for (const { dz, dx } of S) {
       const length = 2 * quarter + (Math.abs(dz) - 2 * r) + (dx - 2 * r);
@@ -246,7 +321,7 @@ describe("a join", () => {
   });
 
   test("a turn is sampled every 0.25 of arc or finer, and no point comes twice", () => {
-    for (const { dz, dx } of BOTH) {
+    for (const { dz, dx } of ANY) {
       const way = join(here, at(dx, dz))!;
       for (let i = 1; i < way.length; i++) expect(way[i]!.x !== way[i - 1]!.x || way[i]!.z !== way[i - 1]!.z, `${dx},${dz} at ${i}`).toBe(true);
       // A chord is no longer than its arc: the turns are the segments of the
@@ -262,7 +337,7 @@ describe("a join", () => {
   test("a turn's ends meet the straights with the same heading: no kink anywhere, and it leaves and enters along x", () => {
     // The most a sample of 0.25 of arc can turn by, at the circle's radius.
     const most = 0.25 / r;
-    for (const { dz, dx } of BOTH) {
+    for (const { dz, dx } of ANY) {
       const way = join(here, at(dx, dz))!;
       const legs = way.slice(1).map((p, i) => heading(way[i]!, p));
       expect(Math.abs(legs[0]!), `${dx},${dz}`).toBeLessThan(most);
@@ -324,6 +399,27 @@ describe("a wagon along the pieces", () => {
       }
     });
   }
+
+  test("along a shift it starts at the exit, ends at the entry, runs level at both ends and steepest half way, and never goes back", () => {
+    for (const { dz, dx } of SHIFTS) {
+      const n = at(dx, dz);
+      const way = join(here, n)!;
+      const poses = Array.from({ length: 101 }, (_, k) => along(way, k / 100));
+      expect(dist(poses[0]!, here)).toBeLessThan(1e-9);
+      expect(dist(poses[100]!, n)).toBeLessThan(1e-9);
+      // Heading as the rails are: the angle is up the page for a shift up it.
+      const steep = poses.map((pose) => Math.abs(pose.angle));
+      expect(steep[0], `${dx},${dz}`).toBeLessThan(0.05);
+      expect(steep[100], `${dx},${dz}`).toBeLessThan(0.05);
+      expect(Math.max(...steep), `${dx},${dz}`).toBeCloseTo(Math.atan((2 * Math.abs(dz)) / dx), 1);
+      expect(steep.indexOf(Math.max(...steep)), `${dx},${dz}`).toBeGreaterThan(40);
+      expect(steep.indexOf(Math.max(...steep)), `${dx},${dz}`).toBeLessThan(60);
+      for (let k = 1; k < poses.length; k++) {
+        expect(poses[k]!.x, `${dx},${dz} at ${k}`).toBeGreaterThan(poses[k - 1]!.x);
+        expect(Math.sign(poses[k]!.z - poses[k - 1]!.z), `${dx},${dz} at ${k}`).toBe(Math.sign(dz));
+      }
+    }
+  });
 });
 
 describe("the way through platforms", () => {

@@ -749,23 +749,36 @@ function frame(): THREE.ShapeGeometry {
 // not change its colour. Like Grid it is no part of a picture and the page
 // holds it: draw makes a picture anew whenever the yard changes, which a
 // platform that is dragged does at every step, so the page shows the mark
-// again on the platform's new middle.
+// again on the platform's new middle. Where a drag is at a spot that no piece
+// can serve, the page shows it there instead, refused: in the chocks' orange,
+// the colour of what stops a wagon, and the next plain show is the blue again.
 export class SlabMark {
   readonly root = new THREE.Mesh(frame(), new THREE.MeshBasicMaterial());
+  // The hour, as dress was last told it, and whether the frame is a refusal:
+  // what the colour is made of, so that either can change and the other stay.
+  private dark = false;
+  private refused = false;
 
   constructor() {
     this.root.visible = false;
   }
 
-  // On the slab whose middle is `at`; none hides it.
-  show(at?: Point) {
+  // On the slab whose middle is `at`, refused or not; none hides it.
+  show(at?: Point, refused = false) {
     this.root.visible = at !== undefined;
     if (at) this.root.position.set(at.x, PLATFORM_HEIGHT + GRID_Y, at.z);
+    this.refused = refused;
+    this.paint();
   }
 
   // The accent blue of the hour, given again when day turns to night.
   dress(dark: boolean) {
-    this.root.material.color.setHex(accentAt("blue", dark));
+    this.dark = dark;
+    this.paint();
+  }
+
+  private paint() {
+    this.root.material.color.setHex(this.refused ? fault.chock : accentAt("blue", this.dark));
   }
 }
 

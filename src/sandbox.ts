@@ -25,9 +25,9 @@ import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { begin, failed, handheld, lighter } from "./canvas";
 import { pageAlias, play, START, type Description } from "./demo";
-import { added, addLink, addStage, between, earlier, gaps, limitOf, linksOf, middleOf, placeAt, placeNear, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, row, setLimit, type Gap, type Kind, type Link, type Mark } from "./edit";
+import { added, addLink, addStage, between, earlier, gaps, limitOf, linksOf, middleOf, placeDrag, placeNear, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, row, setLimit, type Gap, type Kind, type Link, type Mark } from "./edit";
 import { loadKit } from "./kit";
-import { layout, nameAt, SHED_Z, type Platform, type Point, type Track } from "./layout";
+import { layout, nameAt, PLATFORM_Z, SHED_Z, type Platform, type Point, type Track } from "./layout";
 import { lineOf } from "./line";
 import { palette } from "./palette";
 import { snap } from "./pieces";
@@ -118,9 +118,12 @@ type Target = { gap: Gap } | { platform: Platform };
 // A press on the slab of a platform of a main line, which becomes a drag of it
 // once the pointer passes the slop: the pointer, the platform's key, where the
 // press was on the page and where on the ground at the slab's top, and the
-// platform's spot when the drag began. Until then the press may be a tap. A
-// press that catches a stage is shown at once by the mark on its slab
-// (SlabMark), with no hold: where a press lands tells a move from a pan.
+// platform's spot when the drag began, with every platform's (`start`: each step
+// lays the track from there, so the stages a drag pushes come back with the
+// finger) and the last spot the finger asked for (`wanted`). Until then the
+// press may be a tap. A press that catches a stage is shown at once by the mark
+// on its slab (SlabMark), with no hold: where a press lands tells a move from a
+// pan.
 interface Grab {
   id: number;
   key: string;
@@ -128,6 +131,8 @@ interface Grab {
   y: number;
   at: THREE.Vector3;
   from?: Point;
+  start?: Record<string, Point>;
+  wanted?: Point;
 }
 
 // What an edit does to the spots the visitor put platforms at, by platform key:
@@ -500,12 +505,19 @@ async function start() {
   };
   // What the pointer of a press on a platform does after it went down: once
   // it is past the slop the platform follows it, by steps of the grid, to the
-  // spots the track's pieces can serve (placeAt), and holds the last one it
-  // was given where they cannot.
+  // spots the track's pieces can serve (placeDrag): off its line by a shift or
+  // an S, where the pieces need room along the track the platform and the ones
+  // after it pushed right to make it. Each step lays the track from where it
+  // stood when the drag began, so a stage that was pushed comes back where the
+  // finger does. Where no spot can be served the platform stays at the last one
+  // it was given, and the mark shows the spot the finger is at, refused, until
+  // the finger is where the pieces can serve one.
   const drag = (e: PointerEvent, g: Grab) => {
     if (g.from === undefined) {
       if (Math.hypot(e.clientX - g.x, e.clientY - g.y) <= (e.pointerType === "mouse" ? SLOP : TOUCH_SLOP)) return;
       g.from = placed[g.key] ?? middleOf(stands.platforms.find((p) => p.key === g.key)!);
+      g.start = { ...placed };
+      g.wanted = g.from;
       // The pointer moves the platform now, and neither the picture nor the
       // card; and its release is no tap.
       controls.enabled = false;
@@ -516,14 +528,27 @@ async function start() {
     const on = view.aim(e).ray.intersectPlane(top, new THREE.Vector3());
     if (on === null) return;
     const want = snap({ x: g.from.x + on.x - g.at.x, z: g.from.z + on.z - g.at.z });
-    const now = placed[g.key];
-    if (now?.x === want.x && now.z === want.z) return;
-    const spot = placeAt(stands, g.key, want);
-    if (spot === undefined) return;
-    placed[g.key] = spot;
-    dragged = true;
-    moved();
-    // The picture was drawn anew: the mark goes with the platform.
+    // The finger is in the cell it was in, and the answer is the one it had. The
+    // platform's own spot cannot say so: a pushed one is not the spot wanted.
+    if (g.wanted?.x === want.x && g.wanted.z === want.z) return;
+    g.wanted = want;
+    const spots = placeDrag(stands, g.key, want, g.start!);
+    if (spots === undefined) {
+      outline.show({ x: want.x, z: want.z + PLATFORM_Z }, true);
+      stale = true;
+      return;
+    }
+    const next = { ...g.start, ...spots };
+    // A spot the platform was at already, with the stages after it where they
+    // were, moves nothing: no picture to draw, and the track is a row still
+    // where a wiggle past the slop was all there was.
+    if (Object.entries(next).some(([k, p]) => p.x !== placed[k]?.x || p.z !== placed[k]?.z)) {
+      placed = next;
+      dragged = true;
+      moved();
+    }
+    // The picture was drawn anew: the mark goes with the platform, and back to
+    // it from the spot that was refused.
     hold(g.key);
   };
   // The drag is over, or was cancelled: the platform stays at the last spot it
