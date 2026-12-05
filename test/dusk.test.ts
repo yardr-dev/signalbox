@@ -142,6 +142,15 @@ test("the drawings' own sheet names none of the colours: it uses chrome.css's", 
   expect(drawings).toContain("var(--dusk-900)");
 });
 
+test("a siding's words in the plan are stroked in the page's ground, under the letters, so that a rail that runs through them does not cut them", () => {
+  // planview.ts draws the words after every rail of the band; a lower siding's points still
+  // cross the words above it, and what shows through between the letters is the rail. The
+  // stroke is the ground the words stand on, and paint-order puts it under the fill.
+  const words = body(".plan .siding .waits", drawings);
+  expect(words).toContain("paint-order: stroke;");
+  expect(words).toContain("stroke: var(--dusk-900);");
+});
+
 test("far out, a window 599px wide or less hides every label but the depots' names and a tower that is out, with its provider's name and not its reset time, and a wider one hides what it did", () => {
   // A phone's first view is a pixel or two to a unit of ground, and the labels, at their
   // full size, covered the yard. A desktop's first view is below FAR as well, and its

@@ -215,8 +215,15 @@ html[data-view] #yard {
   fill: var(--dusk-500);
 }
 
+/* A siding's words lie over every rail of the band (planview.ts), and a lower
+   siding's points can still run through them: a stroke in the page's ground,
+   painted under the letters, cuts the rail out around each one. */
 .plan .siding .waits {
   fill: var(--ink-500);
+  paint-order: stroke;
+  stroke: var(--dusk-900);
+  stroke-width: 4px;
+  stroke-linejoin: round;
   transition: fill var(--dur-med) var(--ease-out);
 }
 

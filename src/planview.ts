@@ -126,9 +126,10 @@ export class PlanView implements View {
   private readonly riders = svg("g");
   private readonly sparks = svg("g");
   private readonly chips = new Map<string, Rider>();
-  // The lamps and the sidings by their keys: a state changes their class.
+  // The lamps and the sidings by their keys: a state changes their class. A
+  // siding is two groups: its rails, and its words, which lie over the band.
   private readonly lamps = new Map<string, SVGElement>();
-  private readonly sidings = new Map<string, SVGElement>();
+  private readonly sidings = new Map<string, [rails: SVGElement, words: SVGElement]>();
   private readonly filter = document.createElement("div");
   private depot: string | undefined;
   private bands: Band[] = [];
@@ -209,6 +210,7 @@ export class PlanView implements View {
       return e;
     };
     const out: SVGElement[] = [];
+    const words: SVGElement[] = [];
     const hits: SVGElement[] = [];
     p.bands.forEach((b, i) => {
       // The band's grid: a line on every column, every rail and every siding.
@@ -223,16 +225,21 @@ export class PlanView implements View {
       for (const s of l.sidings) {
         const key = `${l.key}/${s.stage}`;
         const g = svg("g", { class: "siding" });
+        // The words are a group of their own, drawn after every rail of the
+        // band: a lower siding's points run through the words above it, and
+        // what is drawn later paints over what is drawn before.
+        const lettering = svg("g", { class: "siding" });
         const bend = s.from + (s.x - s.from) / 2;
         g.append(
           rail(`M${s.from},${l.y} C${bend},${l.y} ${bend},${s.y} ${s.x},${s.y} L${s.x + SIDING_STUB},${s.y}`),
           svg("line", { x1: s.x + SIDING_STUB + 3, y1: s.y - 7, x2: s.x + SIDING_STUB + 3, y2: s.y + 7, class: "buffer" }),
           svg("rect", { x: s.x + 8, y: s.y + 14, width: SIDING_STUB - 8, height: 6, rx: 2, class: "platform" }),
-          svg("text", { x: s.x + 8, y: s.y + 36, class: "waits" }),
         );
-        g.dataset.stage = s.stage;
-        this.sidings.set(key, g);
+        lettering.append(svg("text", { x: s.x + 8, y: s.y + 36, class: "waits" }));
+        for (const e of [g, lettering]) e.dataset.stage = s.stage;
+        this.sidings.set(key, [g, lettering]);
         out.push(g);
+        words.push(lettering);
       }
       out.push(rail(way(l)));
       out.push(svg("text", { x: 20, y: l.y - 22, class: "line-name" }, l.label));
@@ -257,7 +264,7 @@ export class PlanView implements View {
       }
       if (l.joins === undefined && l.end.x < l.to) out.push(svg("circle", { cx: l.end.x, cy: l.end.y, r: 3, class: "landing" }));
     }
-    this.still.replaceChildren(...out, ...hits);
+    this.still.replaceChildren(...out, ...words, ...hits);
   }
 
   private chip(c: Chip): Rider {
@@ -312,10 +319,13 @@ export class PlanView implements View {
     for (const l of p.lines) {
       for (const s of l.stations) this.lamps.get(`${l.key}/${s.stage}`)?.setAttribute("class", `signal ${s.lamp ?? "dark"}`);
       for (const s of l.sidings) {
-        const g = this.sidings.get(`${l.key}/${s.stage}`);
-        if (!g) continue;
-        g.setAttribute("class", s.occupied ? "siding occupied" : "siding");
-        g.querySelector(".waits")!.textContent = s.occupied ? `${s.stage} · waits on ${s.waits === "a person" ? "you" : s.waits}` : `${s.stage} · siding`;
+        const siding = this.sidings.get(`${l.key}/${s.stage}`);
+        if (!siding) continue;
+        const [rails, words] = siding;
+        const cls = s.occupied ? "siding occupied" : "siding";
+        rails.setAttribute("class", cls);
+        words.setAttribute("class", cls);
+        words.querySelector(".waits")!.textContent = s.occupied ? `${s.stage} · waits on ${s.waits === "a person" ? "you" : s.waits}` : `${s.stage} · siding`;
       }
     }
 

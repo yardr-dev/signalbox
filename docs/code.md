@@ -429,7 +429,10 @@
   (`depotButtons`, which the graph has too). Each band draws its own grid
   (`grid`): a line on every column, the gap split into the fewest equal
   steps no wider than `GRID_MAX` (`gridStep`), and every `SIDING_DROP` down
-  from its first line, so every rail and siding stands on one. What stands still is drawn once
+  from its first line, so every rail and siding stands on one. A siding's
+  words are a group of their own, drawn after every rail of the band and
+  stroked in the page's ground, so a lower siding's points that run through
+  them leave the letters whole. What stands still is drawn once
   for a yard and a width; a chip is kept by its bead and rides two springs
   to where the next plan has it, so one that is sent on mid-run turns from
   where it is. A bead that lands runs out along its line and goes at the
