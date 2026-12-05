@@ -1431,5 +1431,28 @@ describe("a placed track", () => {
         expect(p.z, `${i}`).toBeCloseTo(moved(there)[i]!.z + dz, 9);
       });
     });
+
+    test("a figure at work stands beside its wagon, in its bay: level with it, midway between its bay's rail and the one before it, and on the slab's edge for a wagon on the rail", () => {
+      // pier-a to pier-d at work, oldest first: the first bays have them, and with fewer bays than sessions the rest stand behind on the rail, where slots 1 and 2 are.
+      for (const limit of [2, 3, 4]) {
+        const y = crewed(limit);
+        y.beads[2] = bead("pier-c", { depot: "pier", stage: "two", group: "pier-hands", working: true, created_at: "2099-01-03T00:00:00Z" });
+        y.beads[3] = bead("pier-d", { depot: "pier", stage: "two", group: "pier-hands", working: true, created_at: "2099-01-04T00:00:00Z" });
+        const l = placing(row, y);
+        const p = two(l);
+        const figures = l.work.filter((w) => w.platform === key("two"));
+        // A figure for each, none left in the tail: each has the slot it is drawn at, the fourth bay's too.
+        expect(figures.map((w) => [w.key, w.slot]), `limit ${limit}`).toEqual([["pier-a", 0], ["pier-b", 1], ["pier-c", 2], ["pier-d", 3]]);
+        figures.forEach((w, i) => {
+          const why = `limit ${limit}, ${w.key}`;
+          expect(w.at.x, why).toBe(where(l, w.key).x);
+          // The first bay is the rail's own, and so are the slots behind the bays.
+          expect(w.at.z, why).toBe(i === 0 || i >= limit ? p.at.z - WORK_Z : p.bays![i]!.z + GRID / 2);
+          // Its gate is level with it, behind the platform; its wagon stands towards the track.
+          expect(w.gate, why).toEqual({ x: w.at.x, z: rail + SHED_Z - GROUND_Z });
+          expect(w.reach, why).toBe(-1);
+        });
+      }
+    });
   });
 });

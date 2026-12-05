@@ -195,7 +195,9 @@
   wagon being worked stands; `Track.bays`, their rails). The first beads, a
   session at work ahead of one that only stands, stand one at each bay's
   front and the next two behind the first, on the rail; a count of bays says
-  how many more the limit allows.
+  how many more the limit allows. A session's figure stands beside its wagon,
+  level with it, and in a bay midway between the bay's rail and the one
+  before it.
 - `src/pieces.ts`: the track pieces on a grid of 1.5, pure, with no three.js:
   a straight under each platform, and quarter turns of one radius, 4.5. The
   rule says which offsets between two platforms they can join: level (a

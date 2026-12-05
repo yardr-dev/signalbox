@@ -79,8 +79,10 @@ export const PLACE_Z = 0.9;
 export const GROUND_Z = 1.1;
 
 // Where a figure works: this far from the platform's middle towards its
-// track, on the platform's edge. One whose wagon is not drawn works at the
-// platform's left end, where the count is, a step apart from the next.
+// track, on the platform's edge, beside a wagon on the rail. Beside one in a
+// bay it stands in the bay, half a step of the grid from the bay's rail,
+// towards the slab. One whose wagon is not drawn works at the platform's left
+// end, where the count is, a step apart from the next.
 export const WORK_Z = 0.3;
 export const TAIL_X = 0.4;
 export const TAIL_PITCH = 0.6;
@@ -290,7 +292,7 @@ export interface Work {
   bead: Bead;
   group: string;
   platform: string;
-  // The wagon slot it stands beside; none when its wagon is not drawn.
+  // The wagon's drawn index; none when its wagon is not drawn.
   slot?: number;
   at: Point;
   // Behind the platform, level with at: where the way there leaves the ground.
@@ -781,8 +783,9 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         const slot = (s: number): Point => ({ x: front.x - s * SLOT_PITCH, z: rail });
         const count = { x: x - PLATFORM_LENGTH / 2, z: rail };
         const train = trains[0];
-        // The bead drawn in each slot here.
+        // The bead drawn in each slot here, and where its wagon stands.
         const drawn: Bead[] = [];
+        const stood = new Map<Bead, Point>();
         // A fault is seen at the wagon unless a figure sits there for it, or
         // it is the platform's: no route from here.
         // It weathers by its own stage, wherever it stands: a wagon coupled
@@ -801,6 +804,7 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
             ...(step !== undefined ? { weather: step } : {}),
           });
           drawn.push(b);
+          stood.set(b, v.at);
         };
         if (train !== undefined) {
           stand({ key: train.id, bead: train, kind: "locomotive", platform: key, at: slot(0) });
@@ -869,25 +873,32 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
           });
         });
 
-        // A session of a crew is a figure at work here: beside its wagon's
-        // slot on the platform's edge, or at the platform's left end when
-        // its wagon is only counted, or stands past the slab behind a train.
-        // A bead people work, and one a script works, is no figure's; nor is
-        // a wagon behind a train that stands elsewhere, or is not drawn. A
-        // session that ended badly left its figure where it worked.
+        // A session of a crew is a figure at work here, beside its wagon: on
+        // the platform's edge for a wagon on the rail, and where the platform
+        // has bays, in its wagon's bay, midway between that bay's rail and
+        // the one before it, nearer the slab. Or at the platform's left end
+        // when its wagon is only counted, or stands past the slab behind a
+        // train. A bead people work, and one a script works, is no figure's;
+        // nor is a wagon behind a train that stands elsewhere, or is not
+        // drawn. A session that ended badly left its figure where it worked.
         let tail = 0;
+        // Every wagon of a platform with bays stands alongside its slab, the
+        // fourth bay's too; behind a train the fourth vehicle stands past it.
+        const inBays = wide > 1 && train === undefined;
         const worked = [...drawn, ...standing.filter((b) => !coupled(b) && !drawn.includes(b))];
         for (const b of worked.filter(crewed)) {
           const s = drawn.indexOf(b);
-          const beside = s >= 0 && s < SLOTS;
-          const wx = beside ? slot(s).x : x - PLATFORM_LENGTH / 2 + TAIL_X + tail++ * TAIL_PITCH;
+          const wagon = stood.get(b);
+          const beside = wagon !== undefined && (inBays || s < SLOTS);
+          const wx = beside ? wagon.x : x - PLATFORM_LENGTH / 2 + TAIL_X + tail++ * TAIL_PITCH;
+          const wz = beside && wagon.z !== rail ? wagon.z + away * (GRID / 2) : platformZ - away * WORK_Z;
           out.work.push({
             key: b.id,
             bead: b,
             group: b.group!,
             platform: key,
             ...(beside ? { slot: s } : {}),
-            at: { x: wx, z: platformZ - away * WORK_Z },
+            at: { x: wx, z: wz },
             gate: { x: wx, z: ground },
             reach: away === 1 ? -1 : 1,
             ...(sat(b) ? { sat: true } : {}),
