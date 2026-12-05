@@ -270,14 +270,18 @@
   progress and when they are expected, over the yard. Its head, note and bar
   are the drawings' (`src/head.ts`, `src/chrome.css`). The head runs along the
   top and the canvas starts under it. A narrow page wraps the head onto more
-  lines, so the page reads its height and gives it to the stylesheet as
+  lines, its four counts too, each count whole, so the page reads its height
+  and gives it to the stylesheet as
   `--head-h`. The star card, the bead's card and the board open under the
   head. The note and the bar run along the bottom, and the first view holds
   the yard above them. On a phone or a touch screen the bar's buttons are
   48 px each way, the design system's phone rule, as the sandbox's form has
-  it. The bar is 53 px tall with a mouse and 66 px on a touch screen, one row
-  that scrolls sideways where it must, and the note, the card and the board
-  stand clear of it.
+  it. Above 599 px wide the bar is one row, 53 px tall with a mouse and 66 px
+  on a touch screen, that scrolls sideways where it must. At 599 px or less
+  it is two rows and 114 px tall: the views (Yard, Plan, Graph) alone on the
+  top row, each link 28 px tall with 48 px to tap, and the controls, which are
+  the page's `#controls`, on the row below, scrolling sideways there. The
+  note, the card and the board stand clear of it.
   `sandbox.html` and `src/sandbox.ts` are the sandbox page: `START` played
   in the browser and drawn as the main page draws it, looked at through the
   same view, with a bar of its own that says the yard is made up and nothing

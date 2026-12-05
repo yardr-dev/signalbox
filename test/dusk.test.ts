@@ -69,14 +69,44 @@ test("every rule of chrome.css stands under html[data-chrome], so that the pictu
   expect(selectors.filter((s) => !s.startsWith("html[data-chrome]"))).toEqual([]);
 });
 
-test("on a phone or a touch screen the bar's buttons are 48px each way in a bar of 66px, the speeds 8px apart, in every view", () => {
-  const touch = sheet.slice(sheet.indexOf("@media (max-width: 599px), (pointer: coarse) {"));
+test("on a phone or a touch screen the bar's buttons are 48px each way in a bar of 66px, the speeds 8px apart, in every view; on a phone the bar is two rows", () => {
+  const touchAt = sheet.indexOf("@media (max-width: 599px), (pointer: coarse) {");
+  const touch = sheet.slice(touchAt);
   expect(touch.length).toBeLessThan(sheet.length);
   expect(body("html[data-chrome] #bar button", touch)).toMatch(/min-height: 48px;\s*min-width: 48px;/);
   expect(body("html[data-chrome] #speeds", touch)).toContain("gap: 8px;");
   // 9px above and below a button, where the bar is 53px with a mouse.
   expect(body("html[data-chrome]", touch)).toContain("--bar-h: 66px;");
   expect(body("html[data-chrome]")).toContain("--bar-h: 53px;");
+
+  // At 599px or less the views have a row of their own over the controls: 48px
+  // and the 66px of the touch bar make 114px, and the controls scroll in theirs.
+  // The rule stands after the touch rule, or the touch rule's 66px would win and
+  // clip the controls. Above 599px the controls have no box, so the bar is one
+  // row as it was.
+  const phoneAt = sheet.indexOf("@media (max-width: 599px) {");
+  expect(phoneAt, "a rule for 599px or less, after the touch rule").toBeGreaterThan(touchAt);
+  const phone = sheet.slice(phoneAt);
+  expect(body("html[data-chrome]", phone)).toContain("--bar-h: 114px;");
+  expect(body("html[data-chrome] #bar", phone)).toContain("flex-direction: column;");
+  expect(body("html[data-chrome] #views", phone)).toContain("height: 48px;");
+  expect(body("html[data-chrome] #views", phone), "the views do not stay at the bar's right end").toContain("position: static;");
+  expect(body("html[data-chrome] #views", phone), "the views stand over the controls").toContain("order: -1;");
+  // The pills stay 28px and what takes a tap is 48px, in the row of 48px: a box over
+  // each, 10px beyond it above and below. It starts inside the link's 1px border, so
+  // it is set 11px out above and below and 1px at the sides.
+  expect(body("html[data-chrome] #views a", phone), "the pill holds its tap box").toContain("position: relative;");
+  expect(body("html[data-chrome] #views a::after", phone), "a tap box of 48px over a pill of 28px").toContain("inset: -11px -1px;");
+  expect(body("html[data-chrome] #controls", phone), "the controls scroll in their own row").toContain("overflow-x: auto;");
+  expect(body("html[data-chrome] #controls"), "above 599px the controls have no box").toContain("display: contents;");
+});
+
+test("the head's four counts wrap where the head is too narrow for them, each count whole", () => {
+  // One row of about 440px ran past a phone's edge, and the page's overflow
+  // cut the last count.
+  expect(body("html[data-chrome] .head .counts")).toContain("flex-wrap: wrap;");
+  expect(body("html[data-chrome] .head .counts")).not.toContain("white-space: nowrap");
+  expect(body("html[data-chrome] .head .count")).toContain("white-space: nowrap;");
 });
 
 test("the drawings' own sheet names none of the colours: it uses chrome.css's", () => {

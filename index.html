@@ -17,23 +17,27 @@
     <div id="note"></div>
     <!-- The player of a replay: shown when the snapshot came with events. -->
     <div id="bar" hidden>
-      <button id="play" type="button">Play</button>
-      <!-- Back to now: shown when the page follows a yard as it runs. -->
-      <button id="live" type="button" hidden>Live</button>
-      <!-- In its place when no yard is behind the page: what plays is the made-up yard of public/. -->
-      <span id="demo" title="A made-up yard, not yours. scripts/serve.mjs shows a yard as it runs." hidden>Demo</span>
-      <span id="speeds" role="group" aria-label="Speed"></span>
-      <!-- The yard's sounds: off until it is pressed. -->
-      <button id="sound" type="button" aria-pressed="false">Sound</button>
-      <!-- The night palette, where the reader's system does not say. -->
-      <button id="night" type="button" aria-pressed="false">Night</button>
-      <!-- The arrivals board: the beads in progress and when they are expected, over the yard. -->
-      <button id="arrivals" type="button" aria-pressed="false">Arrivals</button>
-      <input id="scrub" type="range" min="0" value="0" step="1000" aria-label="Time of the yard" />
-      <output id="clock"></output>
-      <output id="event"></output>
+      <!-- Everything of the bar but the views: one box for a phone's second row (chrome.css). -->
+      <div id="controls">
+        <button id="play" type="button">Play</button>
+        <!-- Back to now: shown when the page follows a yard as it runs. -->
+        <button id="live" type="button" hidden>Live</button>
+        <!-- In its place when no yard is behind the page: what plays is the made-up yard of public/. -->
+        <span id="demo" title="A made-up yard, not yours. scripts/serve.mjs shows a yard as it runs." hidden>Demo</span>
+        <span id="speeds" role="group" aria-label="Speed"></span>
+        <!-- The yard's sounds: off until it is pressed. -->
+        <button id="sound" type="button" aria-pressed="false">Sound</button>
+        <!-- The night palette, where the reader's system does not say. -->
+        <button id="night" type="button" aria-pressed="false">Night</button>
+        <!-- The arrivals board: the beads in progress and when they are expected, over the yard. -->
+        <button id="arrivals" type="button" aria-pressed="false">Arrivals</button>
+        <input id="scrub" type="range" min="0" value="0" step="1000" aria-label="Time of the yard" />
+        <output id="clock"></output>
+        <output id="event"></output>
+      </div>
       <!-- The page's views: the yard's picture, and its two drawings (?view=plan, ?view=graph). Last in
-           the bar, and held at its right end when the bar is too narrow for all of it. -->
+           the bar, outside the controls: held at the bar's right end, and at 599px wide or less on a row
+           of its own above them. -->
       <nav id="views" aria-label="View"><a href="./" data-view="">Yard</a><a href="?view=plan" data-view="plan">Plan</a><a href="?view=graph" data-view="graph">Graph</a></nav>
     </div>
     <!-- The arrivals board: the beads in progress and when they are expected, over the yard. The scene

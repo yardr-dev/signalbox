@@ -123,16 +123,21 @@ html[data-chrome] .head .lede {
   text-overflow: ellipsis;
 }
 
+/* Four counts in a row where the head has the room; where it has not, they
+   wrap, and the head grows a row instead of the last count running past the
+   edge of the page. A count is whole: it breaks nowhere between its LED, its
+   number and its word. */
 html[data-chrome] .head .counts {
   display: flex;
-  gap: 18px;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  gap: 4px 18px;
 }
 
 html[data-chrome] .head .count {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   color: var(--ink-300);
   transition: opacity var(--dur-med) var(--ease-out);
 }
@@ -197,8 +202,9 @@ html[data-chrome] body.replay #note {
 }
 
 /* The player's bar, along the bottom: yardr's controls. A row wider than the
-   window scrolls, at any width. The picture's has Arrivals too, so it runs
-   out of room at 1032px, where a drawing's does at 920px. */
+   window scrolls, at any width (at 599px or less it is the controls' row that
+   scrolls, under the views: see the phone's rule). The picture's has Arrivals
+   too, so it runs out of room at 1032px, where a drawing's does at 920px. */
 html[data-chrome] #bar {
   position: fixed;
   z-index: 3;
@@ -218,6 +224,13 @@ html[data-chrome] #bar {
 
 html[data-chrome] #bar[hidden] {
   display: none;
+}
+
+/* Everything of the bar but the views, in one element so that a phone can give
+   the two a row each. It has no box: the controls stand in the bar's own row,
+   laid out as they always were, until that rule gives it one. */
+html[data-chrome] #controls {
+  display: contents;
 }
 
 html[data-chrome] #bar button,
@@ -305,6 +318,8 @@ html[data-chrome] #views {
   gap: 4px;
 }
 
+/* The views are last in the bar and held at its right end, over the controls as
+   they scroll under it; a phone gives them a row of their own (below). */
 html[data-chrome] #views {
   position: sticky;
   right: 0;
@@ -403,7 +418,8 @@ html[data-chrome] #event {
    and the speeds 8px apart, the design system's phone rule, as the sandbox's
    bar has it (style.css). The bar is 66px, as the picture's was: 9px above and
    below a button, which keeps its focus ring clear of the bar's edge. The
-   note, the card and the board follow --bar-h. */
+   note, the card and the board follow --bar-h. (A phone's bar has the views'
+   row over it too: the next rule.) */
 @media (max-width: 599px), (pointer: coarse) {
   html[data-chrome] {
     --bar-h: 66px;
@@ -416,6 +432,68 @@ html[data-chrome] #event {
 
   html[data-chrome] #speeds {
     gap: 8px;
+  }
+}
+
+/* A phone: the bar is two rows. The views have the top one to themselves, 48px
+   with the hairline under them, and the controls the row below, as tall as
+   the touch rule's bar was, scrolling sideways as they do in any width. With
+   the views held at the bar's right end they left the controls about 170px at
+   390px (Play, Demo and a cut 1x), and Sound, Night, Arrivals and the scrubber
+   were found only by scrolling. This is after the touch rule, to take its
+   --bar-h; the note, the card and the board follow it. */
+@media (max-width: 599px) {
+  html[data-chrome] {
+    --bar-h: 114px;
+  }
+
+  html[data-chrome] #bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  /* Border-box, so that the row is 48px with its hairline in it, and the
+     controls under it have the 65px they have in a bar of one row (66px less
+     its top border). */
+  html[data-chrome] #views {
+    order: -1;
+    position: static;
+    box-sizing: border-box;
+    height: 48px;
+    flex: none;
+    justify-content: center;
+    margin-left: 0;
+    padding: 0 20px;
+    border-left: 0;
+    border-bottom: 1px solid var(--dusk-750);
+    box-shadow: none;
+  }
+
+  /* The pills stay 28px, and what takes a tap is 48px tall, the design system's
+     phone rule, in a row that stays 48px: a box that is the pill's own and 10px
+     more above and below it. An absolute box starts at the link's padding edge,
+     inside its 1px border, so it is set 11px out above and below and 1px at the
+     sides. */
+  html[data-chrome] #views a {
+    position: relative;
+  }
+
+  html[data-chrome] #views a::after {
+    content: "";
+    position: absolute;
+    inset: -11px -1px;
+  }
+
+  html[data-chrome] #controls {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    padding: 0 20px;
+    overflow-x: auto;
   }
 }
 
