@@ -149,8 +149,11 @@ orange (`--yard-700` to `--yard-300`), brass, and the two signals, green and
 red. The type is yardr's mono stack, IBM Plex Mono first. No face is loaded
 or bundled: a reader without Plex gets the system's mono.
 
-On the plan the stages' names are part of the drawing until it is scrolled
-down; then they stay at the top of the sheet, and the plan goes under them.
+The plan and the graph draw a band for each depot, one under the other,
+each with only its own stages and under its depot's name in a heavier ink.
+On the plan a band's stages' names are part of the drawing until it is
+scrolled down; then the names of the band at the top stay at the top of the
+sheet, and the plan goes under them.
 The bar's switch between the three views is held at its right end, where a
 narrow page still shows it.
 

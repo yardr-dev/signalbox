@@ -6,9 +6,9 @@
 // changes lanes on a spring (spring.ts), and stands at once for a reader
 // who asked for less motion.
 
-import { END, graph, rule, spanAt, type Graph, type Row, type Trace } from "./graph";
+import { endOf, graph, rule, spanAt, type Graph, type Row, type Trace } from "./graph";
 import { CHIP_H, chipLabel, chipWidth, flowOf, said, tone } from "./plan";
-import { svg } from "./planview";
+import { depotButtons, svg } from "./planview";
 import { spring, type Sprung } from "./spring";
 import type { Clock, How, Page, View } from "./flat";
 import type { State, YardEvent } from "./replay";
@@ -20,6 +20,9 @@ const RIGHT = 84;
 const TOP = 46;
 const LANE = 22;
 const ROW_PAD = 15;
+// A band's head, its depot's name, and the room between two bands.
+const BAND_HEAD = 30;
+const BAND_GAP = 18;
 // A line steps between two rows over this much of the page.
 const STEP = 12;
 // Pixels a pointer may move and still have clicked.
@@ -29,15 +32,6 @@ const AGAIN = 2000;
 
 // An hour of the yard, in the reader's own time.
 const HOUR = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-
-// A line or chip of another depot than the one picked: dimmed, and out of
-// the keyboard's and the screen reader's way as it is out of the pointer's.
-function stepBack(g: SVGGElement, out: boolean) {
-  g.classList.toggle("off", out);
-  g.setAttribute("tabindex", out ? "-1" : "0");
-  if (out) g.setAttribute("aria-hidden", "true");
-  else g.removeAttribute("aria-hidden");
-}
 
 // What a screen reader says of a line: whose it is and how it ended.
 export function traceLabel(trace: Trace): string {
@@ -101,17 +95,10 @@ export class GraphView implements View {
     // A snapshot can drop the depot the reader picked: then show them all.
     if (this.depot !== undefined && !yard.depots.some((d) => d.name === this.depot)) this.depot = undefined;
     this.filter.replaceChildren(
-      ...[undefined, ...yard.depots.map((d) => d.name)].map((name) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.textContent = name ?? "all depots";
-        b.setAttribute("aria-pressed", String(this.depot === name));
-        b.addEventListener("click", () => {
-          this.depot = name;
-          for (const other of this.filter.children) other.setAttribute("aria-pressed", String(other === b));
-          this.sift();
-        });
-        return b;
+      ...depotButtons(yard, this.depot, (depot) => {
+        this.depot = depot;
+        this.stale = true;
+        for (const r of this.chips.values()) r.put = true;
       }),
     );
   }
@@ -120,14 +107,6 @@ export class GraphView implements View {
     this.events = events;
     this.cast = beads;
     this.stale = true;
-  }
-
-  // The depot the reader picked: the other depots' lines and chips step back,
-  // and out of the keyboard's way as they are out of the pointer's.
-  private sift() {
-    const off = (bead: Bead) => this.depot !== undefined && bead.depot !== this.depot;
-    for (const { trace, g } of this.byBead.values()) stepBack(g, off(trace.bead));
-    for (const r of this.chips.values()) stepBack(r.g, off(r.bead));
   }
 
   private x(at: number): number {
@@ -201,9 +180,15 @@ export class GraphView implements View {
     let y = TOP;
     this.rowY.clear();
     const out: SVGElement[] = [];
-    const firstSiding = g.rows.findIndex((r) => r.kind === "siding");
-    g.rows.forEach((row: Row, i) => {
-      if (i === firstSiding) y += 10;
+    // The depot picked, or every depot: a band each, under its name.
+    const shown = g.rows.filter((r) => this.depot === undefined || r.depot === this.depot);
+    shown.forEach((row: Row, i) => {
+      const before = shown[i - 1];
+      if (before === undefined || before.depot !== row.depot) {
+        if (before !== undefined) y += BAND_GAP;
+        out.push(svg("text", { x: 20, y: y + 20, class: "band-name" }, row.depot));
+        y += BAND_HEAD;
+      } else if (row.kind === "siding" && before.kind !== "siding") y += 10;
       this.rowY.set(row.key, y);
       const h = 2 * ROW_PAD + row.lanes * LANE;
       const mid = y + h / 2;
@@ -237,10 +222,10 @@ export class GraphView implements View {
     }
     this.rules.replaceChildren(...ruled);
 
-    const endY = this.y(END, 0);
     this.byBead.clear();
     this.lines.replaceChildren(
-      ...g.traces.map((trace) => {
+      ...g.traces.filter((t) => this.rowY.has(endOf(t.bead.depot))).map((trace) => {
+        const endY = this.y(endOf(trace.bead.depot), 0);
         // A line is a button too: a closed bead has no chip, so its line is
         // the only way to its card.
         const group = svg("g", { class: "trace", tabindex: 0, role: "button", "aria-label": traceLabel(trace) });
@@ -286,7 +271,6 @@ export class GraphView implements View {
       }),
     );
     for (const r of this.chips.values()) r.trace = this.byBead.get(r.bead.id)?.trace;
-    this.sift();
     if (this.picked !== undefined) this.byBead.get(this.picked)?.g.classList.add("on");
     this.drawnAt = Number.NaN;
     if (this.events.length === 0) this.rules.append(svg("text", { x: LEFT, y: TOP + 60, class: "row-note" }, "The graph needs the yard's events: a snapshot with its events.json, or the live page."));
@@ -348,8 +332,9 @@ export class GraphView implements View {
 
   // Where a chip belongs across the page at a time: its line's lane.
   private lane(r: Rider, at: number): number | undefined {
+    // A chip of a depot not shown has no line here, and stands nowhere.
     const span = r.trace && spanAt(r.trace, at);
-    return span ? this.y(span.row, span.lane) : undefined;
+    return span && this.rowY.has(span.row) ? this.y(span.row, span.lane) : undefined;
   }
 
   show(state: State, how: How) {
@@ -372,9 +357,7 @@ export class GraphView implements View {
         }
       }
       r.bead = bead;
-      const off = this.depot !== undefined && bead.depot !== this.depot;
       r.g.setAttribute("class", `chip ${tone(this.yard, flowOf(this.yard, bead), bead)}${r.g.classList.contains("fresh") ? " fresh" : ""}`);
-      stepBack(r.g, off);
       r.g.setAttribute("aria-label", `${bead.id}${bead.title === undefined ? "" : `, ${bead.title}`}, ${bead.stage}`);
       if (!moving || fresh) r.put = true;
     }

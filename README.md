@@ -112,9 +112,9 @@ page, [docs/code.md](docs/code.md) each of these files at length.
 - `src/boot.ts`: the page's first step: the picture, or the drawing `?view=` names.
 - `src/source.ts`: where a page gets its yard: the serve script, a snapshot's files, or the demo.
 - `src/flat.ts`: a drawing's page: the head, the bar, the card, the feed.
-- `src/plan.ts`: the plan, pure: the columns, the lines, the sidings, a chip for each bead.
+- `src/plan.ts`: the plan, pure: a band for each depot with its own columns, the lines, the sidings, a chip for each bead.
 - `src/planview.ts`: draws a plan, and moves its chips from one to the next.
-- `src/graph.ts`: the graph of the day, pure: the rows, and every bead's line through them.
+- `src/graph.ts`: the graph of the day, pure: a band of rows for each depot, and every bead's line through them.
 - `src/graphview.ts`: draws a graph, the clock on it, and the drag that moves the clock.
 - `src/spring.ts`: the spring a chip rides to its place.
 - `src/night.ts`: day or night, as the system or the bar's switch says.
