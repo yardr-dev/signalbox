@@ -106,11 +106,16 @@ export class PlanView implements View {
   // Each band's names are part of the drawing until the plan is scrolled
   // under the strip: then the strip shows the names of the band it is in.
   private strip() {
+    // Every box is read before anything is written: a scroll lays out once.
+    const strip = this.names.getBoundingClientRect();
+    const sheet = this.page.sheet.getBoundingClientRect();
+    const plan = this.root.getBoundingClientRect();
     // Over the plan once it stands at the sheet's top, held there.
-    const over = this.page.sheet.scrollTop > 0 && this.names.getBoundingClientRect().top - this.page.sheet.getBoundingClientRect().top < 1;
+    const over = this.page.sheet.scrollTop > 0 && strip.top - sheet.top < 1;
+    // The last band whose head has gone under the strip.
+    let band: Band | undefined;
+    if (over) for (const b of this.bands) if (b.y + HEAD <= strip.bottom - plan.top + 1) band = b;
     this.names.classList.toggle("over", over);
-    const under = this.names.getBoundingClientRect().bottom - this.root.getBoundingClientRect().top;
-    const band = over ? this.bands.filter((b) => b.y + HEAD <= under + 1).at(-1) : undefined;
     if (band?.depot === this.heading) return;
     this.heading = band?.depot;
     this.names.replaceChildren(...(band ? head(band, OVER) : []));
