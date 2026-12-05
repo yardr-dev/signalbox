@@ -44,6 +44,8 @@ export const CHIP_H = 22;
 export const CHIP_LETTER = 7.25;
 export const CHIP_PAD = 9;
 export const CHIP_GAP = 5;
+// A letter of the svg's 13px monospace text, rounded up.
+export const WAITS_LETTER = 8;
 // Where the lines of a depot curve together, before the last column.
 export const JOIN_RUN = 44;
 // The gap before the last column, in gaps between two others: whole, so
@@ -275,8 +277,11 @@ export function plan(yard: Yard, beads: readonly Bead[], width: number, only?: s
         return { stage, x: xs[i]!, y, ...(lamp !== undefined ? { lamp } : {}) };
       });
 
-      // A siding hangs under its line, past the stage before it on the way.
+      // A siding hangs under its line, past the stage before it on the way, on
+      // the first row down that no siding placed before it covers any of its
+      // span: from where it leaves to where its stub or its words end.
       const sidings: Siding[] = [];
+      const spans: { row: number; start: number; end: number }[] = [];
       for (const stage of order) {
         const i = k.get(stage)!;
         if (!isSiding(flow, i) || flow.stages[i]!.terminal === true) continue;
@@ -284,14 +289,17 @@ export function plan(yard: Yard, beads: readonly Bead[], width: number, only?: s
         const leaves = (before !== undefined ? xOf.get(before)! : from) + SIDING_LEAD;
         const g = group(stage);
         const members = yard.groups.find((x) => x.name === g)?.members ?? [];
-        sidings.push({
-          stage,
-          from: leaves,
-          x: leaves + SIDING_RUN,
-          y: y + SIDING_DROP * (sidings.filter((s) => s.from === leaves).length + 1),
-          waits: members.length > 0 ? members.join(", ") : (g ?? "a person"),
-          occupied: mine.some((b) => at(b) === stage),
-        });
+        const waits = members.length > 0 ? members.join(", ") : (g ?? "a person");
+        // The words planview.ts writes under it, 8 in from its stub's start:
+        // the form for a bead that waits there, which is the longer of the two,
+        // so a siding keeps its row as beads come and go.
+        const words = `${stage} · waits on ${waits === "a person" ? "you" : waits}`;
+        const x = leaves + SIDING_RUN;
+        const end = Math.max(x + SIDING_STUB, x + 8 + WAITS_LETTER * words.length);
+        let row = 1;
+        while (spans.some((s) => s.row === row && s.start < end && leaves < s.end)) row++;
+        spans.push({ row, start: leaves, end });
+        sidings.push({ stage, from: leaves, x, y: y + SIDING_DROP * row, waits, occupied: mine.some((b) => at(b) === stage) });
       }
 
       const label = f === 0 ? `depot · ${depot.name}` : `${depot.name} · ${flow.name}`;

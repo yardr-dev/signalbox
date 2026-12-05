@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import events from "../public/events.json";
 import snapshot from "../public/yard.json";
-import { chipLabel, chipWidth, CHIP_GAP, COLUMN_MIN, GRID_MAX, gridStep, landing, LEFT, LINE_PITCH, plan, RIGHT, running, said, SIDING_DROP, stages, tally, TOP, tone } from "../src/plan";
+import { chipLabel, chipWidth, CHIP_GAP, COLUMN_MIN, GRID_MAX, gridStep, landing, LEFT, LINE_PITCH, plan, RIGHT, running, said, SIDING_DROP, SIDING_STUB, stages, tally, TOP, tone, WAITS_LETTER, type Siding } from "../src/plan";
 import { state, type Log } from "../src/replay";
 import type { Bead, Yard } from "../src/yard";
 
@@ -54,6 +54,29 @@ function yard(): Yard {
 
 function bead(id: string, stage: string, more: Partial<Bead> = {}): Bead {
   return { id, type: "task", stage, depot: "wharf", priority: 2, created_at: "2099-01-01T08:00:00Z", ...more };
+}
+
+// A yard of one depot and one flow, backlog, new, review and merged, with a
+// siding off the line after each stage named, in order: triage, decide and
+// park, each waiting on the people `who`.
+function sided(after: string[], who = ["nell"]): Yard {
+  const y = yard();
+  const names = ["triage", "decide", "park"].slice(0, after.length);
+  const off = (stage: string, next: string) => [...names.filter((_, i) => after[i] === stage), next];
+  y.flows[0]!.flows = [
+    {
+      name: "default",
+      stages: [
+        { stage: "backlog", group: "backlog", next: off("backlog", "new"), human: true },
+        { stage: "new", group: "builders", next: off("new", "review") },
+        { stage: "review", group: "reviewers", next: off("review", "merged") },
+        ...names.map((stage) => ({ stage, group: "decisions", next: ["new"], human: true })),
+        { stage: "merged", next: [], terminal: true },
+      ],
+    },
+  ];
+  y.groups.find((g) => g.name === "decisions")!.members = who;
+  return y;
 }
 
 describe("the columns", () => {
@@ -171,6 +194,59 @@ describe("the lines", () => {
     const p = plan(yard(), [bead("wharf-a", "new", { working: true, group: "builders" }), bead("wharf-b", "review", { fault: { kind: "stalled", at: "" } })], 1200);
     expect(p.lines[0]!.stations.map((s) => s.lamp)).toEqual([undefined, "clear", "stop"]);
     expect(plan(yard(), [], 1200).lines[0]!.stations.map((s) => s.lamp)).toEqual([undefined, "dark", "dark"]);
+  });
+});
+
+// A siding's span is from where it leaves to the end of its stub or of the
+// words under it. Two that leave at different points stand on one row only
+// where their spans do not meet.
+describe("the sidings of a line", () => {
+  // Where the words under triage end, for a bead that waits there: they start
+  // 8 in from where its stub starts, WAITS_LETTER a letter.
+  const wordsEnd = (triage: Siding) => triage.x + 8 + WAITS_LETTER * "triage · waits on nell".length;
+
+  test("two whose spans meet stand one under the other, at 1200 wide", () => {
+    const p = plan(sided(["backlog", "new"]), [], 1200);
+    const [triage, decide] = p.lines[0]!.sidings as [Siding, Siding];
+    // decide leaves while triage's stub still runs.
+    expect(decide.from).toBeLessThan(triage.x + SIDING_STUB);
+    expect(triage.y).toBe(p.lines[0]!.y + SIDING_DROP);
+    expect(decide.y).toBe(triage.y + SIDING_DROP);
+    // The band is a row deeper than with the two on one row.
+    expect(p.bands[0]!.height - plan(sided(["backlog", "review"]), [], 1200).bands[0]!.height).toBe(SIDING_DROP);
+  });
+
+  test("two whose spans do not meet share a row, at 1200 wide (and touch at 854)", () => {
+    const [triage, decide] = plan(sided(["backlog", "review"]), [], 1200).lines[0]!.sidings as [Siding, Siding];
+    // decide leaves past where the words under triage end.
+    expect(decide.from).toBeGreaterThan(wordsEnd(triage));
+    expect(decide.y).toBe(triage.y);
+
+    // At this width, decide starts exactly where triage's words end, so the
+    // half-open spans touch without overlapping.
+    const [touchingTriage, touchingDecide] = plan(sided(["backlog", "review"]), [], 854).lines[0]!.sidings as [Siding, Siding];
+    expect(touchingDecide.from).toBe(wordsEnd(touchingTriage));
+    expect(touchingDecide.y).toBe(touchingTriage.y);
+  });
+
+  test("the words under a siding are in its span with its stub, at 1000 wide", () => {
+    // decide leaves past triage's stub. The words under triage run on past it
+    // when they name two people, even with no bead there.
+    const [triage, decide] = plan(sided(["backlog", "review"], ["mckean", "yardmaster"]), [], 1000).lines[0]!.sidings as [Siding, Siding];
+    expect(decide.from).toBeGreaterThan(triage.x + SIDING_STUB);
+    expect(decide.y).toBe(triage.y + SIDING_DROP);
+    // Under one name the words end before decide leaves: one row.
+    const [one, other] = plan(sided(["backlog", "review"]), [], 1000).lines[0]!.sidings as [Siding, Siding];
+    expect(other.y).toBe(one.y);
+  });
+
+  test("a siding takes the first row down that is clear, not the one under the last, at 1200 wide", () => {
+    const [triage, decide, park] = plan(sided(["backlog", "new", "review"]), [], 1200).lines[0]!.sidings as [Siding, Siding, Siding];
+    // park leaves while decide's stub runs, and past where triage's words end.
+    expect(park.from).toBeLessThan(decide.x + SIDING_STUB);
+    expect(park.from).toBeGreaterThan(wordsEnd(triage));
+    expect(decide.y).toBe(triage.y + SIDING_DROP);
+    expect(park.y).toBe(triage.y);
   });
 });
 
