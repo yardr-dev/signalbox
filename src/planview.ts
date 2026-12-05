@@ -7,7 +7,7 @@
 // a chip that is sent on mid-run turns from where it is, at any speed of the
 // replay. A reader who asked for less motion sees a chip in its new place.
 
-import { CHIP_H, HEAD, plan, said, SIDING_STUB, type Band, type Chip, type Line, type Plan } from "./plan";
+import { CHIP_H, gridStep, HEAD, LEFT, plan, said, SIDING_DROP, SIDING_STUB, TOP, type Band, type Chip, type Line, type Plan } from "./plan";
 import { spring, type Sprung } from "./spring";
 import type { How, Page, View } from "./flat";
 import type { State } from "./replay";
@@ -42,10 +42,51 @@ export function depotButtons(yard: Yard, picked: string | undefined, pick: (depo
   });
 }
 
+// A sticky strip over a drawing of bands, as both drawings have: whether it
+// is held at the sheet's top over the drawing, and then which band's head
+// has gone under it last, by the heads' tops in the drawing and their
+// height. Every box is read before the caller writes: a scroll lays out once.
+export function heldOver(sheet: HTMLElement, strip: Element, drawing: Element, heads: readonly number[], tall: number): { over: boolean; at: number | undefined } {
+  const s = strip.getBoundingClientRect();
+  const over = sheet.scrollTop > 0 && s.top - sheet.getBoundingClientRect().top < 1;
+  if (!over) return { over, at: undefined };
+  const under = s.bottom - drawing.getBoundingClientRect().top;
+  let at: number | undefined;
+  heads.forEach((y, i) => {
+    if (y + tall <= under + 1) at = i;
+  });
+  return { over, at };
+}
+
+// A grid behind a part of a drawing, from a box: a line every `across`
+// through x0 and, given `down`, every `down` through y0. Drawn as a pattern,
+// its lines on whole pixels.
+let grids = 0;
+export function grid(box: { x: number; y: number; width: number; height: number }, across: number, x0: number, down?: number, y0 = 0): SVGElement[] {
+  const id = `grid-${++grids}`;
+  const tall = down ?? box.height;
+  const pattern = svg("pattern", { id, patternUnits: "userSpaceOnUse", x: x0 - 0.5, y: y0 - 0.5, width: across, height: tall });
+  pattern.append(svg("path", { d: down === undefined ? `M0.5,0 V${tall}` : `M0.5,0 V${tall} M0,0.5 H${across}`, class: "grid" }));
+  const defs = svg("defs");
+  defs.append(pattern);
+  return [defs, svg("rect", { ...box, fill: `url(#${id})`, class: "grid-fill" })];
+}
+
+// What names a column, so its name, its rule and its platforms light up
+// together: its depot and its stage.
+const colKey = (depot: string, stage: string) => JSON.stringify([depot, stage]);
+
 // A band's head: its depot's name over the lines' names, its stages' names
 // over its columns, at a height in the drawing.
 function head(b: Band, y: number): SVGElement[] {
-  return [svg("text", { x: 20, y: y + 22, class: "band-name" }, b.depot), ...b.columns.map((c) => svg("text", { x: c.x, y: y + 22, class: c.end ? "stage end" : "stage" }, c.stage))];
+  return [
+    svg("text", { x: 20, y: y + 22, class: "band-name" }, b.depot),
+    ...b.columns.map((c) => {
+      const t = svg("text", { x: c.x, y: y + 22, class: c.end ? "stage end" : "stage" }, c.stage);
+      t.dataset.col = colKey(b.depot, c.stage);
+      return t;
+    }),
+  ];
 }
 
 // A chip on the page: its element, and the two springs it rides.
@@ -93,6 +134,9 @@ export class PlanView implements View {
   private bands: Band[] = [];
   // The band whose names the strip shows, by its depot.
   private heading: string | undefined;
+  // What lights up with a column, by its key, and the one lit.
+  private readonly cols = new Map<string, SVGElement[]>();
+  private lit: string | undefined;
   private drawn = "";
   private last: State | undefined;
 
@@ -101,24 +145,33 @@ export class PlanView implements View {
     this.root.append(this.still, this.sparks, this.counts, this.riders);
     page.sheet.append(this.filter, this.names, this.root);
     page.sheet.addEventListener("scroll", () => this.strip(), { passive: true });
+    // A stage's name or a station under the pointer lights its column.
+    for (const on of [this.root, this.names]) {
+      on.addEventListener("pointerover", (e) => this.light((e.target as Element).closest<SVGElement>("[data-col]")?.dataset.col));
+      on.addEventListener("pointerleave", () => this.light(undefined));
+    }
   }
 
   // Each band's names are part of the drawing until the plan is scrolled
   // under the strip: then the strip shows the names of the band it is in.
   private strip() {
-    // Every box is read before anything is written: a scroll lays out once.
-    const strip = this.names.getBoundingClientRect();
-    const sheet = this.page.sheet.getBoundingClientRect();
-    const plan = this.root.getBoundingClientRect();
-    // Over the plan once it stands at the sheet's top, held there.
-    const over = this.page.sheet.scrollTop > 0 && strip.top - sheet.top < 1;
-    // The last band whose head has gone under the strip.
-    let band: Band | undefined;
-    if (over) for (const b of this.bands) if (b.y + HEAD <= strip.bottom - plan.top + 1) band = b;
+    const { over, at } = heldOver(this.page.sheet, this.names, this.root, this.bands.map((b) => b.y), HEAD);
+    const band = at === undefined ? undefined : this.bands[at];
     this.names.classList.toggle("over", over);
     if (band?.depot === this.heading) return;
     this.heading = band?.depot;
     this.names.replaceChildren(...(band ? head(band, OVER) : []));
+    if (this.lit !== undefined) for (const t of this.names.querySelectorAll<SVGElement>("[data-col]")) t.classList.toggle("lit", t.dataset.col === this.lit);
+  }
+
+  // A column lit: its names, in the drawing and in the strip, its rule, and
+  // its platforms on every line of its band.
+  private light(key: string | undefined) {
+    if (key === this.lit) return;
+    for (const e of this.cols.get(this.lit ?? "") ?? []) e.classList.remove("lit");
+    this.lit = key;
+    for (const e of this.cols.get(key ?? "") ?? []) e.classList.add("lit");
+    for (const t of this.names.querySelectorAll<SVGElement>("[data-col]")) t.classList.toggle("lit", t.dataset.col === key);
   }
 
   lay(yard: Yard) {
@@ -149,11 +202,20 @@ export class PlanView implements View {
     this.names.replaceChildren();
     this.lamps.clear();
     this.sidings.clear();
+    this.cols.clear();
+    this.lit = undefined;
+    const lights = (key: string, e: SVGElement) => {
+      this.cols.set(key, [...(this.cols.get(key) ?? []), e]);
+      return e;
+    };
     const out: SVGElement[] = [];
+    const hits: SVGElement[] = [];
     p.bands.forEach((b, i) => {
+      // The band's grid: a line on every column, every rail and every siding.
+      out.push(...grid({ x: 0, y: b.y, width: p.width, height: b.height }, gridStep(b.pitch), LEFT, SIDING_DROP, b.y + TOP));
       if (i > 0) out.push(svg("line", { x1: 0, y1: b.y, x2: p.width, y2: b.y, class: "band-rule" }));
-      out.push(...head(b, b.y));
-      for (const c of b.columns) out.push(svg("line", { x1: c.x, y1: b.y + HEAD, x2: c.x, y2: b.y + b.height, class: "column" }));
+      for (const t of head(b, b.y)) out.push(t.dataset.col === undefined ? t : lights(t.dataset.col, t));
+      for (const c of b.columns) out.push(lights(colKey(b.depot, c.stage), svg("line", { x1: c.x, y1: b.y + HEAD, x2: c.x, y2: b.y + b.height, class: "column" })));
     });
     // The lines that run into another first: the one they join lies over.
     for (const l of [...p.lines].sort((a, b) => Number(b.joins !== undefined) - Number(a.joins !== undefined))) {
@@ -180,7 +242,13 @@ export class PlanView implements View {
         if (l.terminus !== undefined) out.push(svg("text", { x: l.to + 14, y: l.y + 4.5, class: "terminus" }, l.terminus));
       }
       for (const s of l.stations) {
-        out.push(svg("rect", { x: s.x - 46, y: s.y + 14, width: 84, height: 6, rx: 2, class: "platform" }));
+        const key = colKey(l.depot, s.stage);
+        out.push(lights(key, svg("rect", { x: s.x - 46, y: s.y + 14, width: 84, height: 6, rx: 2, class: "platform" })));
+        // Where the pointer finds the station: its platform, its stretch of
+        // line and its signal. The chips lie over it.
+        const hit = svg("rect", { x: s.x - 46, y: s.y - 40, width: 102, height: 64, class: "station-hit" });
+        hit.dataset.col = key;
+        hits.push(hit);
         if (s.lamp === undefined) continue;
         const post = svg("g", { class: "signal" });
         post.append(svg("line", { x1: s.x + 48, y1: s.y - 9, x2: s.x + 48, y2: s.y - 30 }), svg("circle", { cx: s.x + 48, cy: s.y - 33, r: 4.5 }));
@@ -189,7 +257,7 @@ export class PlanView implements View {
       }
       if (l.joins === undefined && l.end.x < l.to) out.push(svg("circle", { cx: l.end.x, cy: l.end.y, r: 3, class: "landing" }));
     }
-    this.still.replaceChildren(...out);
+    this.still.replaceChildren(...out, ...hits);
   }
 
   private chip(c: Chip): Rider {

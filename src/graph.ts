@@ -24,6 +24,9 @@ export interface Row {
   kind: "end" | "stage" | "siding";
   // The lines that run in it side by side, at most.
   lanes: number;
+  // Of them, the beads that have not moved since they came: they have the
+  // last lanes, so a view can fold them into one.
+  still: number;
 }
 
 // A bead at one stage, in one tone, from a time to a time.
@@ -42,6 +45,9 @@ export interface Trace {
   born?: number;
   landed?: number;
   closed?: number;
+  // It has stood in one row, in one tone, since it came into the window
+  // (at its start, or made in it), and stands there still at its end.
+  still?: true;
 }
 
 export interface Graph {
@@ -68,11 +74,11 @@ export function rows(yard: Yard): Row[] {
       });
     }
     return [
-      { key: endOf(depot), depot, label: landing(yard, depot), kind: "end", lanes: 1 },
+      { key: endOf(depot), depot, label: landing(yard, depot), kind: "end", lanes: 1, still: 0 },
       ...stages(yard, depot)
         .reverse()
-        .map((stage): Row => ({ key: stageKey(depot, stage), depot, label: stage, kind: "stage", lanes: 1 })),
-      ...sidings.map((stage): Row => ({ key: sidingKey(depot, stage), depot, label: stage, kind: "siding", lanes: 1 })),
+        .map((stage): Row => ({ key: stageKey(depot, stage), depot, label: stage, kind: "stage", lanes: 1, still: 0 })),
+      ...sidings.map((stage): Row => ({ key: sidingKey(depot, stage), depot, label: stage, kind: "siding", lanes: 1, still: 0 })),
     ];
   });
 }
@@ -143,29 +149,38 @@ export function graph(yard: Yard, cast: readonly Bead[], events: readonly YardEv
     else trace.closed = at;
   });
   for (const id of [...open.keys()]) close(id, to);
+  for (const t of traces.values()) {
+    const only = t.spans.length === 1 ? t.spans[0]! : undefined;
+    if (only !== undefined && only.to === to && t.landed === undefined && t.closed === undefined) t.still = true;
+  }
 
   // The lanes: a bead keeps one for as long as it stands in a row, the
   // first that is free when it comes.
-  const stays: { row: string; from: number; to: number; spans: Span[] }[] = [];
+  // The beads that stood still take their lanes last: under the others.
+  const stays: { row: string; from: number; to: number; spans: Span[]; still: boolean }[] = [];
   for (const trace of traces.values()) {
     for (const span of trace.spans) {
       const last = stays.at(-1);
       if (last !== undefined && last.spans.at(-1) === trace.spans[trace.spans.indexOf(span) - 1] && last.row === span.row && last.to === span.from) {
         last.to = span.to;
         last.spans.push(span);
-      } else stays.push({ row: span.row, from: span.from, to: span.to, spans: [span] });
+      } else stays.push({ row: span.row, from: span.from, to: span.to, spans: [span], still: trace.still === true });
     }
   }
   const free = new Map<string, number[]>();
-  for (const stay of [...stays].sort((a, b) => a.from - b.from || a.to - b.to)) {
+  for (const stay of [...stays].sort((a, b) => Number(a.still) - Number(b.still) || a.from - b.from || a.to - b.to)) {
     const lanes = free.get(stay.row) ?? [];
     free.set(stay.row, lanes);
-    let lane = lanes.findIndex((end) => end <= stay.from);
+    // A still bead takes a lane of its own past the others', never one freed.
+    let lane = stay.still ? -1 : lanes.findIndex((end) => end <= stay.from);
     if (lane < 0) lane = lanes.length;
     lanes[lane] = Math.max(stay.to, stay.from + 1);
     for (const span of stay.spans) span.lane = lane;
   }
-  for (const row of table) row.lanes = Math.max(1, free.get(row.key)?.length ?? 1);
+  for (const row of table) {
+    row.lanes = Math.max(1, free.get(row.key)?.length ?? 1);
+    row.still = stays.filter((s) => s.still && s.row === row.key).length;
+  }
 
   return { from, to, rows: table, traces: [...traces.values()].filter((t) => t.spans.length > 0) };
 }

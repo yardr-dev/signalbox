@@ -46,8 +46,14 @@ export const CHIP_PAD = 9;
 export const CHIP_GAP = 5;
 // Where the lines of a depot curve together, before the last column.
 export const JOIN_RUN = 44;
-// The gap before the last column, in gaps between two others.
-export const LAST_GAP = 1.8;
+// The gap before the last column, in gaps between two others: whole, so
+// the last column stands on the grid too.
+export const LAST_GAP = 2;
+// The grid behind a drawing: a step no wider than this, that divides the
+// gap between two columns (or two hours) into equal parts, so every column
+// stands on a line of it. Down the plan its step is SIDING_DROP, which a
+// line's pitch is two of: every rail and siding stands on a line of it too.
+export const GRID_MAX = 64;
 
 // What a chip says of its bead: a session at work on it, waiting on a
 // person, held, something wrong, or standing in its queue.
@@ -130,6 +136,8 @@ export interface Band {
   y: number;
   height: number;
   columns: Column[];
+  // The gap between two of its columns.
+  pitch: number;
 }
 
 export interface Plan {
@@ -176,6 +184,12 @@ export function landing(yard: Yard, depot?: string): string {
   const flows = yard.flows.filter((f) => depot === undefined || f.depot === depot);
   const ends = new Set(flows.flatMap((d) => d.flows.flatMap((f) => f.stages.filter((s) => s.terminal === true).map((s) => s.stage))));
   return ends.size === 1 ? [...ends][0]! : "landed";
+}
+
+// The grid's step for a gap: the gap itself where it is no wider than the
+// most, else the gap in as few equal parts as bring it under the most.
+export function gridStep(gap: number, most = GRID_MAX): number {
+  return gap / Math.max(1, Math.ceil(gap / most));
 }
 
 // A chip's label and width.
@@ -314,7 +328,7 @@ export function plan(yard: Yard, beads: readonly Bead[], width: number, only?: s
     });
     // The band ends under its last line's platforms, or its sidings' words.
     if (flows.length > 0) y += BAND_FOOT - LINE_PITCH;
-    bands.push({ depot: depot.name, y: top, height: y - top, columns });
+    bands.push({ depot: depot.name, y: top, height: y - top, columns, pitch });
     y += DEPOT_GAP;
   }
 

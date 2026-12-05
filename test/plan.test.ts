@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import events from "../public/events.json";
 import snapshot from "../public/yard.json";
-import { chipLabel, chipWidth, CHIP_GAP, COLUMN_MIN, landing, LEFT, plan, RIGHT, running, said, stages, tally, tone } from "../src/plan";
+import { chipLabel, chipWidth, CHIP_GAP, COLUMN_MIN, GRID_MAX, gridStep, landing, LEFT, LINE_PITCH, plan, RIGHT, running, said, SIDING_DROP, stages, tally, TOP, tone } from "../src/plan";
 import { state, type Log } from "../src/replay";
 import type { Bead, Yard } from "../src/yard";
 
@@ -234,5 +234,39 @@ describe("a bead's tone", () => {
   test("the tip says the bead, where it stands and how", () => {
     expect(said(y, bead("wharf-a", "decide", { title: "Drop v1?", group: "decisions" }))).toBe("wharf-a · Drop v1?\ndecide · decisions · waits on you");
     expect(said(y, bead("wharf-a", "new", { fault: { kind: "stalled", at: "" } }))).toBe("wharf-a\nnew · session stalled");
+  });
+});
+
+describe("the grid", () => {
+  test("its step is the gap where that is fine enough, else the gap in the fewest equal parts under the most", () => {
+    expect(gridStep(48)).toBe(48);
+    expect(gridStep(GRID_MAX)).toBe(GRID_MAX);
+    expect(gridStep(128)).toBe(64);
+    expect(gridStep(130)).toBeCloseTo(130 / 3);
+    expect(gridStep(300)).toBe(60);
+  });
+
+  test("every column of a band, its last too, stands on a line of the band's grid", () => {
+    for (const width of [320, 1440, 2560]) {
+      for (const band of plan(demo, demo.beads, width).bands) {
+        const step = gridStep(band.pitch);
+        expect(step).toBeLessThanOrEqual(GRID_MAX);
+        for (const c of band.columns) {
+          const n = (c.x - LEFT) / step;
+          expect(Math.abs(n - Math.round(n)) * step, `${band.depot} ${c.stage} at ${width}`).toBeLessThanOrEqual(0.5);
+        }
+      }
+    }
+  });
+
+  test("every rail and siding stands on a line of it down the band", () => {
+    expect(LINE_PITCH % SIDING_DROP).toBe(0);
+    const p = plan(demo, demo.beads, 1440);
+    for (const band of p.bands) {
+      for (const l of p.lines.filter((l) => l.depot === band.depot)) {
+        expect((l.y - band.y - TOP) % SIDING_DROP).toBe(0);
+        for (const s of l.sidings) expect((s.y - band.y - TOP) % SIDING_DROP).toBe(0);
+      }
+    }
   });
 });
