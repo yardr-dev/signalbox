@@ -132,3 +132,39 @@ coarse pointer and a viewport whose shorter side is under 900 CSS px
 (`handheld`), with the note "light picture on a phone: ?full asks for the
 full one", and `?full` draws the full one there too.
 
+## The drawings
+
+`?view=plan` and `?view=graph` are not of the picture: they are drawings in
+yardr's own look, as its site and footplate have it. By night they are
+yardr's dusk. By day, with the bar's Night off or a system that is light,
+the same names are given paper's values: the greys run the other way and
+the orange, the brass and the signals are a step deeper. yardr's own pages
+are dusk only, so the day is signalbox's, made from yardr's tones.
+At either hour what is written stands 4.5 to 1 or more from the ground it
+is written on, and `test/dusk.test.ts` holds the stylesheet to that.
+`src/dusk.css` is the one place that names their colours, under the names
+yardr's stylesheet gives them: the dusk greys of the ground and the rails
+(`--dusk-950` to `--dusk-500`), the inks of what is written, the yard's
+orange (`--yard-700` to `--yard-300`), brass, and the two signals, green and
+red. The type is yardr's mono stack, IBM Plex Mono first. No face is loaded
+or bundled: a reader without Plex gets the system's mono.
+
+On the plan the stages' names are part of the drawing until it is scrolled
+down; then they stay at the top of the sheet, and the plan goes under them.
+The bar's switch between the three views is held at its right end, where a
+narrow page still shows it.
+
+A rail is yardr's hollow one: a stroke of 8 with a darker stroke of 4 in it,
+sleepers under the straight of it, a platform as a short bar under each
+stage. Orange means a session is at work on a bead, or the bead waits on
+you: a chip in that state is filled, a chip that stands in its queue is a
+quiet outline. Brass is a hold, red a fault, green a signal that is clear
+and a landing. A siding's bar and words turn orange while a bead waits
+there, and say on whom.
+
+What moves, moves on a spring with no overshoot (`src/spring.ts`), so a chip
+that is sent on before it arrived turns from where it is: the replay runs at
+up to 600x. What only changes its look does so in yardr's own times and
+curve (`--dur-fast`, `--dur-med`, `--ease-out`). A reader who asked for less
+motion sees every chip in its new place at once; colours still fade, and
+nothing grows, slides or pulses.
