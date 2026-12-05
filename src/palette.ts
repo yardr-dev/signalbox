@@ -1,28 +1,33 @@
 // The picture's colours, all of them but the kit's own, and the paint made of
-// them. The look is Mini Motorways' (Dinosaur Polo Club) ground and labels,
-// the kit's own models on it in the texture they came in, and Catppuccin's
+// them. The ground, the depots' beds and the labels are the drawings' greys,
+// yardr's dusk by night and by day the paper tones made from it (chrome.css
+// names them, and a tone here has its token beside it: this file does not
+// read the stylesheet, and test/dusk.test.ts holds the two together). On them
+// stand the kit's own models in the texture they came in, and Catppuccin's
 // accents where the kit had painted a building a colour (kit.ts says which
 // faces those are). So there are three kinds here. The tones are the greys
-// and creams the ground, the track and the platforms are built of, one set
-// by day and one by night. The accents are Catppuccin's, Latte's by day and
-// Mocha's by night under the same names: the faces of what stands that the
-// kit had in a colour are painted in them, and so is what the scene builds
-// of boxes. What rolls is the kit's own, colours and all, but the steam
-// locomotive, which is in footplate's navy and brass (engine). The colours
-// that mean something of their own (a lamp, a fault, the weather) are the
-// same in both. Nothing else in the page names a colour of
-// the picture: the labels' are the tones ink and pill, which the page hands
-// to its stylesheet (main.ts).
+// the ground, the track and the platforms are built of, one set by day and
+// one by night. The accents are Catppuccin's, Latte's by day and Mocha's by
+// night under the same names: the faces of what stands that the kit had in a
+// colour are painted in them, and so is what the scene builds of boxes. What
+// rolls is the kit's own, colours and all, but the steam locomotive, which is
+// in footplate's navy and brass (engine). The colours that mean something of
+// their own (a lamp, a fault, the weather) are the same in both. Nothing
+// else in the page names a colour of the picture: the labels' are the tones
+// ink and pill, which the page hands to its stylesheet (main.ts).
 
 import * as THREE from "three";
 
-// By day: a cream map, the depots' beds a little darker. wall, pale, roof and
-// slate are what the scene builds of boxes in (a platform's signal, a silo's
-// indicators), and what a rail's faces are sorted into by how light the kit
-// had them (kit.ts).
+// By day: the drawings' paper, the depots' beds a little darker. wall, pale,
+// roof and slate are what the scene builds of boxes in (a platform's signal, a
+// silo's indicators), and what a rail's faces are sorted into by how light the
+// kit had them (kit.ts).
 const day = {
-  ground: 0xf4efe4,
-  bed: 0xe8e1d2,
+  // --dusk-900 of chrome.css by day: what a drawing is on.
+  ground: 0xf3f1ed,
+  // Its --dusk-800: --dusk-850 does not stand off the ground enough to read
+  // as a depot's bed.
+  bed: 0xe2e0da,
   // A sleeper: laid end to end they are the ribbon a track reads as.
   track: 0x968f85,
   // A return line: the same rail, quieter, so it stays behind the running line.
@@ -35,29 +40,39 @@ const day = {
   pale: 0xdcd8d0,
   roof: 0xaeaaa3,
   slate: 0x666a71,
-  // A label's letters, and the pill they stand on.
-  ink: 0x4a4f57,
-  pill: 0xffffff,
+  // A label's letters, and the pill they stand on: --ink-100 and --dusk-950.
+  ink: 0x232426,
+  pill: 0xfbfaf8,
 };
 
 export type Tone = keyof typeof day;
 
-// By night: the same picture on a near-black blue, every tone in its place
-// between the others, and the labels turned round.
+// By night: the same picture on the drawings' dusk, every tone in its place
+// between the others, and the labels turned round. The tones that stand on the
+// ground are neutral greys of the lightness they had when the night was blue
+// (the kit's light(), within 0.002 of it), so none has moved among the others.
 const night: Record<Tone, number> = {
-  ground: 0x141923,
-  bed: 0x1c2330,
-  track: 0x626b7e,
-  quietTrack: 0x515a6b,
-  quietRail: 0x495264,
-  platform: 0x353e4f,
-  terminal: 0x465064,
-  wall: 0x8f98ab,
-  pale: 0x747d90,
-  roof: 0x5c6578,
-  slate: 0x495264,
-  ink: 0xe4e7ec,
-  pill: 0x262e3c,
+  // --dusk-900 of chrome.css: what a drawing is on.
+  ground: 0x161718,
+  // Its --dusk-800, as by day: --dusk-850 is 1.06 to 1 off the ground, and a
+  // depot's bed is lost.
+  bed: 0x232426,
+  track: 0x6a6a6a,
+  quietTrack: 0x595959,
+  // A running rail and a return line's rail are one grey by night, as they
+  // were one blue: it is the sleepers that tell the return line apart.
+  quietRail: 0x515151,
+  platform: 0x3d3d3d,
+  terminal: 0x4f4f4f,
+  wall: 0x979797,
+  pale: 0x7c7c7c,
+  roof: 0x646464,
+  slate: 0x515151,
+  // --ink-100 on --dusk-750: the labels the drawings write in, on a pill a step
+  // lighter than the bed. On --dusk-800 it would be the bed's own grey, and a
+  // label would have no edge on a depot.
+  ink: 0xe9e9ea,
+  pill: 0x2a2b2e,
 };
 
 // The tones as they are now: dress changes them.

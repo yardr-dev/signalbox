@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
+import { css, dress } from "../src/palette";
 
 // The head, the note and the bar are the picture's as well as the drawings':
 // chrome.css has their colours, and dusk.css the drawings' own rules.
@@ -45,11 +46,19 @@ test("the day gives every colour of the night a value of its own", () => {
   for (const name of Object.keys(night)) expect(hours[name], name).toBeDefined();
 });
 
-test.each([
-  ["night", night],
-  ["day", day],
-])("by %s, what is written reads on the ground it is written on", (_, hour) => {
+// palette.ts keeps numeric copies of these tones rather than reading chrome.css.
+const labelHours: [name: string, hour: Record<string, string>, dark: boolean, pill: string][] = [
+  ["night", night, true, "--dusk-750"],
+  ["day", day, false, "--dusk-950"],
+];
+test.each(labelHours)("by %s, what is written reads on the ground it is written on, and its ink on its pill", (_, hour, dark, pill) => {
   for (const name of WRITTEN) expect(apart(hour[name]!, hour["--dusk-900"]!), name).toBeGreaterThanOrEqual(4.5);
+  dress(dark);
+  expect(css("ground")).toBe(hour["--dusk-900"]);
+  expect(css("bed")).toBe(hour["--dusk-800"]);
+  expect(css("ink")).toBe(hour["--ink-100"]);
+  expect(css("pill")).toBe(hour[pill]);
+  expect(apart(css("ink"), css("pill"))).toBeGreaterThanOrEqual(4.5);
 });
 
 test.each([

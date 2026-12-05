@@ -909,11 +909,15 @@ describe("the palette", () => {
     expect(order()).toEqual(["wall", "pale", "roof", "slate"]);
     expect(light(day.bed)).toBeLessThan(light(day.ground));
     expect(light(day.ink)).toBeLessThan(light(day.pill));
+    // A label's pill is lighter than the bed it stands on, so it has an edge there.
+    expect(light(day.pill)).toBeGreaterThan(light(day.bed));
     dress(true);
     expect(order()).toEqual(["wall", "pale", "roof", "slate"]);
-    expect(light(palette.ground)).toBeLessThan(light(0x202430));
+    // Darker than --dusk-800, the bed's grey.
+    expect(light(palette.ground)).toBeLessThan(light(0x232426));
     expect(light(palette.bed)).toBeGreaterThan(light(palette.ground));
     expect(light(palette.ink)).toBeGreaterThan(light(palette.pill));
+    expect(light(palette.pill)).toBeGreaterThan(light(palette.bed));
     for (const tone of Object.keys(day) as Tone[]) expect(palette[tone], tone).not.toBe(day[tone]);
   });
 
