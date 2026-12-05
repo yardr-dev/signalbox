@@ -140,12 +140,12 @@
 - `scripts/release.sh` builds a release (`npm run release -- v1.2.3`, the
   tag): it writes the version into `package.json` and the lockfile, runs
   what the gate runs, and packs `dist/`, the serve script, what that imports
-  (`scripts/yard.mjs`, `src/layout.ts`, `src/project.ts`, `src/yard.ts`), the
-  README, `INSTALL.md`, `LICENSE` and `NOTICE` under `signalbox/` into
-  `release/signalbox_<version>.tar.gz`, with a `checksums.txt` beside it. The
-  list is one line of the script, and a test fails when the serve script
-  imports a file that is not on it. It needs the Node the archive needs,
-  22.6 or later (`engines`).
+  (`scripts/yard.mjs`, `src/layout.ts`, `src/pieces.ts`, `src/project.ts`,
+  `src/yard.ts`), the README, `INSTALL.md`, `LICENSE` and `NOTICE` under
+  `signalbox/` into `release/signalbox_<version>.tar.gz`, with a
+  `checksums.txt` beside it. The list is one line of the script, and a test
+  fails when the serve script imports a file that is not on it. It needs the
+  Node the archive needs, 22.6 or later (`engines`).
 - `layout.json` beside a `yard.json` is the layout's memory for it: the
   slot of every depot, flow, stage, peer and provider's silo drawn so far. The
   snapshot script writes it when it is missing and brings it up to date
@@ -166,6 +166,14 @@
   again and the track closes up. The mapping from yard to railway is
   decided here, down to where a platform's name stands (`nameAt`), which the
   scene draws it at and the sandbox page finds a press on it by.
+- `src/pieces.ts`: the track pieces on a grid of 1.5, pure, with no three.js:
+  a straight under each platform, and quarter turns of one radius, 4.5. The
+  rule says which offsets between two platforms they can join: level (a
+  straight), two turns or more across and ahead (an S), four across and not
+  ahead (a loop), and no other. `layout` takes where a page has put platforms
+  (`placed`, by platform key) and lays the main line of such a flow through
+  them as `Track.path`, which `draw` lays as tiles and swept turns. No page
+  puts any yet, and a flow with a siding stage is laid as it was.
 - `src/kit.ts`: the models, behind `loadKit`, all Kenney's and CC0, each
   pack's subset with its licence in `public/kit/`: the Train Kit (rails,
   wagons, locomotives), City Kit Industrial in `city/` (the hut is

@@ -69,7 +69,7 @@ function checkout(name, real = false) {
   writeFileSync(join(root, "dist/index.html"), '<!doctype html><title>signalbox</title><script src="/assets/app.js"></script>');
   writeFileSync(join(root, "dist/assets/app.js"), "the page's own");
   if (real) {
-    for (const file of ["scripts/serve.mjs", "scripts/yard.mjs", "src/layout.ts", "src/project.ts", "package.json"]) {
+    for (const file of ["scripts/serve.mjs", "scripts/yard.mjs", "src/layout.ts", "src/pieces.ts", "src/project.ts", "package.json"]) {
       mkdirSync(join(root, dirname(file)), { recursive: true });
       cpSync(join(here, file), join(root, file));
     }

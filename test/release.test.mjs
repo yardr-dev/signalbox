@@ -86,6 +86,7 @@ describe("the release script", () => {
         "signalbox/scripts/yard.mjs",
         "signalbox/src/",
         "signalbox/src/layout.ts",
+        "signalbox/src/pieces.ts",
         "signalbox/src/project.ts",
         "signalbox/src/yard.ts",
       ].sort(),
@@ -183,7 +184,7 @@ describe("the release's file list", () => {
     const { files: needs, foreign } = loaded(here, ["scripts/serve.mjs", "scripts/yard.mjs"]);
     // The archive has no node_modules: the script runs on node alone.
     expect(foreign).toEqual([]);
-    expect(needs).toEqual(["scripts/serve.mjs", "scripts/yard.mjs", "src/layout.ts", "src/project.ts"]);
+    expect(needs).toEqual(["scripts/serve.mjs", "scripts/yard.mjs", "src/layout.ts", "src/pieces.ts", "src/project.ts"]);
     expect(needs.filter((file) => !carried(file))).toEqual([]);
   });
 

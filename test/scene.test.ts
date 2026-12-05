@@ -13,6 +13,7 @@ import { accents, building, dress, engine, fault as tint, hat, iron, lamp, liver
 import { BACKLOG, COUPLING } from "../src/shunt";
 import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, house, Rails, refuel, resets, sign, Stock, titled, waited, wrong } from "../src/scene";
 import { SNOW, SNOWFLAKE } from "../src/theme";
+import { stretches } from "../src/pieces";
 import type { Bead, Edge, Provider, Quota, Yard } from "../src/yard";
 
 // A picture as a page has it once it is read: its size and its pixels, four
@@ -1099,6 +1100,119 @@ describe("the rails of a track", () => {
     expect(returns.length).toBeGreaterThan(0);
     for (const z of running) expect(z).toBeCloseTo(1, 6);
     for (const z of returns) expect(z).toBeCloseTo(1, 6);
+  });
+
+  // A placed track: one flow of three stages, none of them a person's, with
+  // the platforms put where the page likes (src/pieces.ts lays the rails).
+  const pier = { ...yard, depots: [{ name: "pier", kind: "git", base: "main" }], flows: [{ depot: "pier", flows: [{ name: "default", stages: [{ stage: "one", next: ["two"] }, { stage: "two", next: ["three"] }, { stage: "three", terminal: true }] }] }], groups: [], routes: [], crew: [], peers: [], beads: [], edges: [] } satisfies Yard;
+  const placing = (put: Record<string, { x: number; z: number }>) => layout(pier, {}, undefined, {}, [], put);
+  // The buffer stops: the slate post of each, 0.3 by 0.9 by 1.1.
+  const buffers = (l: ReturnType<typeof layout>) => {
+    const found: { x: number; z: number }[] = [];
+    draw(l, kit).root.traverse((part) => {
+      const box = part instanceof THREE.Mesh && part.geometry instanceof THREE.BoxGeometry ? part.geometry.parameters : undefined;
+      if (box?.width === 0.3 && box.height === 0.9 && box.depth === 1.1) found.push({ x: part.position.x, z: part.position.z });
+    });
+    return found.sort((a, b) => a.x - b.x);
+  };
+
+  test("a placed track is laid from its path: straights as tiles at their angle, turns swept, no return line, a buffer at each end", () => {
+    // Stage two is 15 below stage one's rail: an S with six of straight along z between its turns.
+    const l = placing({ "pier/default/one": { x: 0, z: 12 }, "pier/default/two": { x: 33, z: 27 }, "pier/default/three": { x: 60, z: 27 } });
+    const laid = tiles(l);
+    const tilesOf = (on: (p: Tile) => boolean) => laid.filter((p) => !p.sleeper && on(p));
+    // The headshunt and the first piece: eighteen tiles along x, from -12 to 6.
+    const first = tilesOf((p) => Math.abs(p.z - 12) < 1e-4);
+    expect(first.map((p) => p.x).sort((a, b) => a - b).map((x) => Math.round(x * 100) / 100)).toEqual(Array.from({ length: 18 }, (_, i) => -11.5 + i));
+    // The straight along z between the turns, six tiles laid down the page.
+    const across = tilesOf((p) => Math.abs(p.x - 10.5) < 1e-4);
+    expect(across.map((p) => Math.round(p.z * 100) / 100).sort((a, b) => a - b)).toEqual(Array.from({ length: 6 }, (_, i) => 17 + i));
+    for (const p of across) expect(p.yaw).toBeCloseTo(-Math.PI / 2, 5);
+    // The second piece, the third and the straight join between are one run along x, 51 tiles to the last piece's end.
+    const last = tilesOf((p) => Math.abs(p.z - 27) < 1e-4);
+    expect(last).toHaveLength(51);
+    expect(Math.min(...last.map((p) => p.x))).toBeCloseTo(15.5, 4);
+    expect(Math.max(...last.map((p) => p.x))).toBeCloseTo(65.5, 4);
+    for (const p of [...first, ...last]) expect(Math.abs(p.yaw)).toBeLessThan(1e-6);
+    // Nothing else is straight track, and nothing of it is quiet: no return line, no turnout.
+    expect(tilesOf(() => true)).toHaveLength(18 + 6 + 51);
+    expect(laid.some((p) => p.mats.includes(paint("quietTrack")) || p.mats.includes(paint("quietRail")))).toBe(false);
+    expect(spans(l).some((r) => r.wears === paint("quietRail"))).toBe(false);
+    // The turns are swept: two rails for each, along the quarter, with a sleeper every 0.45 of it.
+    const turns = stretches(l.tracks[0]!.path!).filter((s) => s.turn);
+    expect(turns).toHaveLength(2);
+    const swept = spans(l).filter((r) => r.wears === paint("slate") && r.max.y < 1 && r.max.x - r.min.x > 2);
+    expect(swept).toHaveLength(4);
+    for (const r of swept) {
+      expect(r.min.x).toBeGreaterThan(6 - 0.31);
+      expect(r.max.x).toBeLessThan(15 + 0.31);
+    }
+    const sleepers = laid.filter((p) => p.sleeper);
+    expect(sleepers).toHaveLength(turns.reduce((n, t) => n + Math.round(measure(t.way) / 0.45), 0));
+    for (const p of sleepers) {
+      expect(p.mats).toContain(paint("track"));
+      expect(p.sx).toBeCloseTo(1, 6);
+      expect(p.sz).toBeCloseTo(1, 6);
+    }
+    // The buffers stand past the path's two ends, along x.
+    expect(buffers(l)).toEqual([
+      { x: expect.closeTo(-12.15, 5), z: 12 },
+      { x: expect.closeTo(66.15, 5), z: 27 },
+    ]);
+  });
+
+  test("a placed track with every platform in its slot lays the main line it had, and not its return line", () => {
+    const slots = Object.fromEntries(["one", "two", "three"].map((stage, i) => [`pier/default/${stage}`, { x: i * 12, z: layout(pier).tracks[0]!.at.z }]));
+    const [was, now] = [layout(pier), placing(slots)];
+    const running = (l: ReturnType<typeof layout>) =>
+      tiles(l)
+        .filter((p) => !p.sleeper && Math.abs(p.z - l.tracks[0]!.at.z) < 1e-4)
+        .sort((a, b) => a.x - b.x);
+    expect(running(now)).toHaveLength(running(was).length);
+    running(now).forEach((p, i) => {
+      expect(p.x).toBeCloseTo(running(was)[i]!.x, 5);
+      expect(p.sx).toBeCloseTo(running(was)[i]!.sx, 5);
+      expect(Math.abs(p.yaw)).toBeLessThan(1e-6);
+    });
+    expect(buffers(now)).toEqual(buffers(was));
+    // Only the return line is no more.
+    expect(tiles(was).some((p) => p.mats.includes(paint("quietTrack")))).toBe(true);
+    expect(tiles(now).some((p) => p.mats.includes(paint("quietTrack")))).toBe(false);
+    expect(tiles(now).filter((p) => p.sleeper)).toHaveLength(0);
+  });
+
+  test("a loop's rails are swept a half gauge either side of its path all the way round, and its sleepers lie on it", () => {
+    // Stage two is 24 below stage one and 12 to its left: a half circle, a
+    // straight, a turn, a straight and a turn, and the third a straight on.
+    const l = placing({ "pier/default/one": { x: 0, z: 12 }, "pier/default/two": { x: -6, z: 36 }, "pier/default/three": { x: 24, z: 36 } });
+    const turns = stretches(l.tracks[0]!.path!).filter((s) => s.turn);
+    expect(turns).toHaveLength(3);
+    const near = (p: { x: number; z: number }) =>
+      Math.min(
+        ...turns.flatMap(({ way }) =>
+          way.slice(1).map((b, i) => {
+            const a = way[i]!;
+            const t = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2)));
+            return Math.hypot(p.x - (a.x + (b.x - a.x) * t), p.z - (a.z + (b.z - a.z) * t));
+          }),
+        ),
+      );
+    const swept = spans(l).filter((r) => r.wears === paint("slate") && r.max.y < 1 && r.max.x - r.min.x > 2);
+    expect(swept).toHaveLength(6);
+    // Every corner of every rail's ring is a half gauge (0.3) from the path, give or take the rail's width.
+    const corners: { x: number; z: number }[] = [];
+    draw(l, kit).root.traverse((part) => {
+      if (!(part instanceof THREE.Mesh) || part instanceof THREE.InstancedMesh || part.material !== paint("slate") || part.position.y !== 0) return;
+      const at = (part.geometry as THREE.BufferGeometry).getAttribute("position");
+      if (at.count < 40) return;
+      for (let i = 0; i < at.count; i++) corners.push({ x: at.getX(i), z: at.getZ(i) });
+    });
+    expect(corners.length).toBeGreaterThan(1000);
+    for (const p of corners) {
+      expect(near(p)).toBeGreaterThan(0.24);
+      expect(near(p)).toBeLessThan(0.36);
+    }
+    for (const sleeper of tiles(l).filter((p) => p.sleeper)) expect(near(sleeper)).toBeLessThan(0.01);
   });
 });
 

@@ -23,6 +23,7 @@
 // the depots: signal boxes and coaling towers, the telegraph wire, the lines
 // to peers.
 
+import { PIECE, through } from "./pieces.ts";
 import type { Allowance, Bead, Fault, Flow, Group, Yard } from "./yard";
 
 export interface Point {
@@ -30,8 +31,11 @@ export interface Point {
   z: number;
 }
 
-// Along a track.
-export const STAGE_PITCH = 12;
+// Along a track: the pitch of platforms, the length of the straight piece under
+// each (pieces.ts), which is two of its halves. The number is that file's: it
+// takes nothing of this one at run time, so it can be imported here and not ask
+// for the pitch before it exists.
+export const STAGE_PITCH = 2 * PIECE;
 export const PLATFORM_LENGTH = 9.4;
 // Across a track: how deep a platform's slab is.
 export const PLATFORM_WIDTH = 1.4;
@@ -141,6 +145,11 @@ export interface Track {
   // Where its shunter stands idle: on the headshunt, left of that end. A
   // siding's stub has none.
   park?: Point;
+  // A placed track only: its main line as the track pieces lay it, from the
+  // headshunt's left end to the buffer, through its platforms in the order of
+  // the track. Its left end is then the first piece's, and its length runs to
+  // the last piece's right end. What runs on it still goes as it did.
+  path?: Point[];
 }
 
 export interface Platform {
@@ -569,8 +578,14 @@ function byAge(a: Bead, b: Bead): number {
 // was taken, or where a replay stands. gates are the works' at that time, by
 // their buildings' keys: the snapshot has none, a replay's state does.
 // stations are the sources the page draws a line for (?sources=), below the
-// peers' lines.
-export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Date.parse(yard.taken_at), gates: Record<string, Gate> = {}, stations: string[] = []): Layout {
+// peers' lines. placed are the rail middles of platforms the page has put
+// where it likes, on the grid (pieces.ts), by the platform's key: the
+// sandbox's, where a visitor places a stage. A flow with a main-line platform
+// in it, and no siding stage, is a placed track: its platforms stand where they
+// were put, those not put where their slots have them, and its main line runs
+// through them from track pieces (Track.path). Any other flow is laid as it
+// ever was, whatever placed holds. The yard page places nothing.
+export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Date.parse(yard.taken_at), gates: Record<string, Gate> = {}, stations: string[] = [], placed: Record<string, Point> = {}): Layout {
   const slots = place(yard, memory);
   const out: Layout = {
     boards: [],
@@ -633,8 +648,11 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
     const flows = yard.flows.find((f) => f.depot === depot.name)?.flows ?? [];
     const top = tops.get(depot.name)!;
     const beads = yard.beads.filter((b) => b.depot === depot.name);
-    // How far the board reaches: its last platform.
+    // How far the board reaches: its last platform, and where a placed track
+    // runs, right and down.
     let stages = 1;
+    let farX = -Infinity;
+    let farZ = -Infinity;
 
     flows.forEach((flow, j) => {
       const track = slots.flows[depot.name]![flow.name]!;
@@ -645,6 +663,15 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
       // A held bead is shunted into the siding, whatever its stage.
       const held = holdStage(flow);
       const stands = (b: Bead) => (b.hold === true && held !== undefined ? held : b.stage);
+      // Whether the page put a stage's platform somewhere. A flow with one put
+      // and no siding stage is a placed track: the pieces make a main line and
+      // have no points to branch a siding from, so a flow with a siding is laid
+      // as ever, whatever is put.
+      const put = (stage: string) => Object.hasOwn(placed, `${id}/${stage}`);
+      const placing = flow.stages.every((_, k) => !isSiding(flow, k)) && flow.stages.some((s) => put(s.stage));
+      // The middle of a platform's rail: where it was put on a placed track,
+      // else in its slot, on the track's line.
+      const spot = (stage: string): Point => (placing && put(stage) ? placed[`${id}/${stage}`]! : { x: platform(stage) * STAGE_PITCH, z });
 
       // The main line runs from the first platform to the last one on it.
       let last = 0;
@@ -652,23 +679,35 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         stages = Math.max(stages, platform(stage.stage) + 1);
         if (!isSiding(flow, k)) last = Math.max(last, platform(stage.stage));
       });
+      // A placed track begins at its first piece's left end and ends at its
+      // last piece's right end, and its path runs between, past the headshunt.
+      const middles = placing ? travelOrder(flow).map(spot) : [];
+      const first = middles[0];
+      const end = middles.at(-1);
+      const start: Point = first ? { x: first.x - PIECE, z: first.z } : { x: -STAGE_PITCH / 2, z };
+      const path = placing ? through(middles, HEADSHUNT) : undefined;
+      for (const p of path ?? []) {
+        farX = Math.max(farX, p.x);
+        farZ = Math.max(farZ, p.z);
+      }
       out.tracks.push({
         key: id,
         depot: depot.name,
         flow: flow.name,
         ...(flow.type !== undefined ? { type: flow.type } : {}),
-        at: { x: -STAGE_PITCH / 2, z },
-        length: (last + 1) * STAGE_PITCH,
-        park: { x: -STAGE_PITCH / 2 + PARK_X, z },
+        at: start,
+        length: end ? end.x + PIECE - start.x : (last + 1) * STAGE_PITCH,
+        park: { x: start.x + PARK_X, z: start.z },
+        ...(path !== undefined ? { path } : {}),
       });
 
       flow.stages.forEach((stage, k) => {
-        const x = platform(stage.stage) * STAGE_PITCH;
+        const { x, z: line } = spot(stage.stage);
         const siding = isSiding(flow, k);
         const key = `${id}/${stage.stage}`;
-        const rail = z + (siding ? SIDING_Z : 0);
+        const rail = line + (siding ? SIDING_Z : 0);
         const front = { x: x + SLOT_PITCH, z: rail };
-        const platformZ = z + (siding ? SIDING_PLATFORM_Z : PLATFORM_Z);
+        const platformZ = line + (siding ? SIDING_PLATFORM_Z : PLATFORM_Z);
         out.platforms.push({
           key,
           depot: depot.name,
@@ -755,7 +794,7 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         // Buildings stand beyond the platform, away from the track; a crew's
         // places are in rows from its door's corner, the first place nearest.
         const away: 1 | -1 = siding ? -1 : 1;
-        const middle = z + (siding ? SIDING_SHED_Z : SHED_Z);
+        const middle = line + (siding ? SIDING_SHED_Z : SHED_Z);
         const ground = middle - away * GROUND_Z;
         shedGroups(yard, depot.name, flow, stage.stage).forEach((name, n) => {
           const group = groups.get(name);
@@ -809,14 +848,17 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
       });
     });
 
-    const width = stages * STAGE_PITCH - BOARD_X;
+    // A placed track's board holds its path, and a half pitch beyond it as a
+    // board has beyond its last piece. It grows right and down, and moves no
+    // board below: a track may reach over another depot's.
+    const width = Math.max(stages * STAGE_PITCH, farX + STAGE_PITCH / 2) - BOARD_X;
     right = Math.max(right, BOARD_X + width);
     out.boards.push({
       key: depot.name,
       depot: depot.name,
       at: { x: BOARD_X, z: top },
       width,
-      depth: depths.get(depot.name)!,
+      depth: Math.max(depths.get(depot.name)!, farZ + STAGE_PITCH / 2 - top),
     });
   });
 

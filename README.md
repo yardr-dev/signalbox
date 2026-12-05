@@ -100,6 +100,7 @@ page, [docs/code.md](docs/code.md) each of these files at length.
 - `src/replay.ts`: the yard at a moment of the window, one pure reducer over the events.
 - `src/player.ts`: the replay's clock and speed, and, live, a window that grows at its end.
 - `src/motion.ts`: the way a wagon takes between two places, and a figure's.
+- `src/pieces.ts`: the track pieces on the grid, and which offsets between two platforms they can join, pure.
 - `src/shunt.ts`: the shunters, pure as `motion.ts` is.
 - `src/sound.ts`: which sound an event is, and the three sounds.
 - `src/scene.ts`: draws a layout, and moves the wagons and figures from one state to the next.

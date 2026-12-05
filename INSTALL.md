@@ -21,9 +21,9 @@ the yard but one layout file in the yard's home.
     cd signalbox
 
 What is in it: `dist/` (the built page), `scripts/serve.mjs` and
-`scripts/yard.mjs` (the script), `src/layout.ts`, `src/project.ts` and
-`src/yard.ts` (what the script imports), this file, the README, `LICENSE`
-and `NOTICE`.
+`scripts/yard.mjs` (the script), `src/layout.ts`, `src/pieces.ts`,
+`src/project.ts` and `src/yard.ts` (what the script imports), this file,
+the README, `LICENSE` and `NOTICE`.
 
 ## Run
 

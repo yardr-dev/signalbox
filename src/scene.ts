@@ -59,6 +59,7 @@ import {
   type Stop,
 } from "./motion";
 import { building, fault, iron, lamp, liveried, paint, smoke, tinted, weathering, type Accent, type Tone } from "./palette";
+import { stretches } from "./pieces";
 import { consist, freight, hauling, keeps, Shunter, shunting, type Haul, type Order, type Plan } from "./shunt";
 import { SNOW, type Theme } from "./theme";
 import type { Allowance, Bead, Provider, Quota } from "./yard";
@@ -180,8 +181,9 @@ function hash(text: string): number {
 // A curve's rails and sleepers, as the straight tile has them: track.glb is
 // a unit long, its two rails 0.1 wide and 0.1 high on the sleepers with
 // their middles 0.6 apart, its three sleepers 0.1 thick at -0.45, 0 and
-// 0.45. A curve sweeps the rails' profile along the bezier and lays single
-// sleepers this far apart by arc length, each turned to the tangent.
+// 0.45. A curve sweeps the rails' profile along its points, the bezier's
+// samples or a quarter turn's, and lays single sleepers this far apart by arc
+// length, each turned to the tangent.
 const GAUGE = 0.6;
 const RAIL_WIDTH = 0.1;
 const RAIL_HEIGHT = 0.1;
@@ -194,11 +196,10 @@ const SLEEPER_WIDTH = 1.0;
 // close up. The waypoints ride the same bezier every 0.25.
 const FINE = 0.05;
 
-// One rail of a curve: the rail's profile swept along the bezier, offset by
-// a half gauge on the side the sign names. Rings of four corners every fine
-// step, each turned to the tangent; the frame stays upright, as a rail does.
-function rail(from: Point, to: Point, side: 1 | -1): THREE.BufferGeometry {
-  const way = curve(from, to, FINE);
+// One rail of a curve: the rail's profile swept along its points, offset by a
+// half gauge on the side the sign names. Rings of four corners at every point,
+// each turned to the tangent; the frame stays upright, as a rail does.
+function rail(way: Point[], side: 1 | -1): THREE.BufferGeometry {
   const at = (j: number): Point => way[Math.min(way.length - 1, Math.max(0, j))]!;
   const corners: number[] = [];
   for (let j = 0; j < way.length; j++) {
@@ -237,11 +238,11 @@ function rail(from: Point, to: Point, side: 1 | -1): THREE.BufferGeometry {
 }
 
 // A curve's sleepers: single boxes at the straight spacing by arc length,
-// each turned to the tangent and not scaled.
-function sleepers(from: Point, to: Point): THREE.Matrix4[] {
-  const length = measure(curve(from, to));
+// each turned to the tangent and not scaled. They are spread over a length
+// given, which is the way's own for a quarter turn; a bezier's is the one its
+// waypoints measure, as they were laid before there were quarter turns.
+function sleepers(way: Point[], length: number): THREE.Matrix4[] {
   const n = Math.max(1, Math.round(length / SLEEPER_SPACING));
-  const way = curve(from, to, FINE);
   const run: number[] = [0];
   for (let j = 1; j < way.length; j++) run.push(run[j - 1]! + Math.hypot(way[j]!.x - way[j - 1]!.x, way[j]!.z - way[j - 1]!.z));
   const matrices: THREE.Matrix4[] = [];
@@ -263,12 +264,12 @@ function sleepers(from: Point, to: Point): THREE.Matrix4[] {
 }
 
 // Lays the rails: straights as instances of the tile, curves as what they
-// are, each rail swept along the bezier with single sleepers along it. A
-// yard is mostly rail.
+// are, each rail swept along the points of the curve with single sleepers
+// along it. A yard is mostly rail.
 export class Rails {
   private readonly at: THREE.Matrix4[] = [];
   private readonly quietAt: THREE.Matrix4[] = [];
-  private readonly bends: { from: Point; to: Point; quiet: boolean }[] = [];
+  private readonly bends: { way: Point[]; length: number; quiet: boolean }[] = [];
 
   // A straight run from a point, at an angle on the ground (0 is along x).
   run(from: Point, length: number, angle = 0, quiet = false) {
@@ -290,7 +291,13 @@ export class Rails {
   // rails are swept along it, one mesh each; its sleepers lie along it by
   // arc length at the straight tile's spacing, each turned to the tangent.
   curve(from: Point, to: Point, quiet = false) {
-    this.bends.push({ from, to, quiet });
+    this.bends.push({ way: curve(from, to, FINE), length: measure(curve(from, to)), quiet });
+  }
+
+  // A bend sampled already, a quarter turn of the track pieces (pieces.ts) or
+  // more than one: swept and sleepered as a curve is, along the points it has.
+  bend(way: Point[], quiet = false) {
+    this.bends.push({ way, length: measure(way), quiet });
   }
 
   build(tile: THREE.Object3D): THREE.Group {
@@ -323,11 +330,11 @@ export class Rails {
       const railWears = bend.quiet ? paint("quietRail") : paint("slate");
       const sleeperWears = bend.quiet ? paint("quietTrack") : paint("track");
       for (const side of [1, -1] as const) {
-        const swept = new THREE.Mesh(rail(bend.from, bend.to, side), railWears);
+        const swept = new THREE.Mesh(rail(bend.way, side), railWears);
         swept.receiveShadow = true;
         group.add(swept);
       }
-      const matrices = sleepers(bend.from, bend.to);
+      const matrices = sleepers(bend.way, bend.length);
       const laid = new THREE.InstancedMesh(box, sleeperWears, matrices.length);
       laid.receiveShadow = true;
       matrices.forEach((m, i) => laid.setMatrixAt(i, m));
@@ -627,18 +634,32 @@ export function draw(l: Layout, kit: Kit, theme?: Theme, logo?: THREE.Texture): 
   }
 
   for (const t of l.tracks) {
-    // From the headshunt, where its shunter is parked, to the buffer: one
-    // track past the shunter, then the main line on.
-    rails.run({ x: t.at.x - HEADSHUNT, z: t.at.z }, t.length + HEADSHUNT);
-    // Its quieter return line, over the headshunt's points and then as rail
-    // beside the main line to the buffer: what runs round a wagon, and what
-    // is sent back, runs on rail. No other points or crossovers: a siding's
-    // points cross it by lying over it.
-    const ends = turnout(t.at.x - HEADSHUNT, t.at.z);
-    rails.curve(ends.from, ends.to, true);
-    rails.run(ends.to, t.at.x + t.length - ends.to.x, 0, true);
-    root.add(bufferStop(t.at.x - HEADSHUNT - 0.15, t.at.z));
-    root.add(bufferStop(t.at.x + t.length + 0.15, t.at.z));
+    if (t.path) {
+      // A placed track is laid from its path (pieces.ts): each straight of it
+      // as tiles at its angle, each turn swept, from the headshunt's end to
+      // the buffer. It has no return line and no turnout: nothing runs round
+      // on it, and the buffers stand at the ends of the path, which run along x.
+      for (const { turn, way } of stretches(t.path)) {
+        if (turn) rails.bend(way);
+        else rails.run(way[0]!, measure(way), heading(way[0]!, way[1]!));
+      }
+      const [head, end] = [t.path[0]!, t.path.at(-1)!];
+      root.add(bufferStop(head.x - 0.15, head.z));
+      root.add(bufferStop(end.x + 0.15, end.z));
+    } else {
+      // From the headshunt, where its shunter is parked, to the buffer: one
+      // track past the shunter, then the main line on.
+      rails.run({ x: t.at.x - HEADSHUNT, z: t.at.z }, t.length + HEADSHUNT);
+      // Its quieter return line, over the headshunt's points and then as rail
+      // beside the main line to the buffer: what runs round a wagon, and what
+      // is sent back, runs on rail. No other points or crossovers: a siding's
+      // points cross it by lying over it.
+      const ends = turnout(t.at.x - HEADSHUNT, t.at.z);
+      rails.curve(ends.from, ends.to, true);
+      rails.run(ends.to, t.at.x + t.length - ends.to.x, 0, true);
+      root.add(bufferStop(t.at.x - HEADSHUNT - 0.15, t.at.z));
+      root.add(bufferStop(t.at.x + t.length + 0.15, t.at.z));
+    }
     // Above the track's left end, clear of what stands at its first platform.
     root.add(label(t.flow, "flow", BOARD_X + 1, 0, t.at.z - 3, [0, 0.5]));
   }
