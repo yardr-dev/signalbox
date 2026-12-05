@@ -288,6 +288,12 @@ html[data-view] #yard {
   pointer-events: auto;
 }
 
+/* The graph's strip is the hours, the clock and a depot's name: nothing in
+   it takes the pointer from the graph, so a drag there still moves the clock. */
+.sheet svg.graph.stages.over text {
+  pointer-events: none;
+}
+
 .sheet svg.stages.over {
   background-color: color-mix(in srgb, var(--dusk-950) 82%, transparent);
   -webkit-backdrop-filter: blur(10px);
