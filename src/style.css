@@ -110,11 +110,13 @@ body.past .label.now {
 /* A phone's first view is a pixel or two to a unit of ground, and the labels
    still draw at full size, so the stages' names, the crews', the peers' and
    the counts pile on the beds. On a narrow window only the depots' names show,
-   and a tower that is out, which neither rule hides. The rest come back on the
-   way in. The width tells a phone from a desktop. The zoom does not, because a
-   desktop's first view is below FAR too and its stages' names fit. A touch
-   screen does not either, since a tablet at 1024px has the desktop's zoom.
-   599px is the width chrome.css calls a phone. */
+   and a tower that is out, which says whose, left of the tower. One whose level
+   nobody knows says nothing until you zoom in: a yard with no quota has no
+   other state, and the empty gauges and the tower's tip still say it. The rest
+   come back on the way in. The width tells a phone from a desktop. The zoom
+   does not, because a desktop's first view is below FAR too and its stages'
+   names fit. A touch screen does not either, since a tablet at 1024px has the
+   desktop's zoom. 599px is the width chrome.css calls a phone. */
 @media (max-width: 599px) {
   #yard.far .label.stage,
   #yard.far .label.flow,
@@ -123,9 +125,24 @@ body.past .label.now {
   #yard.far .label.wire,
   #yard.far .label.peer,
   #yard.far .label.tower,
+  #yard.far .label.fuel.unknown,
   #yard.far .label.count,
   #yard.far .label.goods {
     display: none;
+  }
+
+  /* The tower's name is hidden, so a bare "out" would not say whose: the sign
+     takes the provider's name from data-provider (scene.ts). The towers stand
+     left of the boards, so a pill that ends at the tower's middle does not reach
+     a depot's name. The renderer anchors the pill at its middle with transform,
+     and translate applies on top of that: half the pill's own width to the
+     left. */
+  #yard.far .label.fuel.out::before {
+    content: attr(data-provider) " ";
+  }
+
+  #yard.far .label.fuel.out {
+    translate: -50% 0;
   }
 }
 

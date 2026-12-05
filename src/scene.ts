@@ -600,7 +600,8 @@ function tower(t: Tower, kit: Kit): THREE.Object3D {
     short: gauge(g, SHORT_X, SHORT),
     // The provider a line over its plan, both over the roof: from far out
     // the page shows the provider alone, and on a narrow window not even
-    // that (style.css).
+    // that, only the sign of a tower that is out, with the provider's name
+    // before it (style.css).
     name: label(t.provider, "tower", 0, TOWER_HEIGHT, 0, [0.5, 2]),
     plan: label("", "plan", 0, TOWER_HEIGHT, 0, [0.5, 1]),
     sign: label(UNKNOWN, "fuel", 0, 0, SILO_WALL + 0.3, [0.5, 0]),
@@ -632,13 +633,18 @@ export function refuel(towers: THREE.Object3D[], quota: Quota | undefined) {
     const provider = quota?.providers.find((p) => p.key === t.provider);
     pour(silo.week, WEEK, left(provider?.weekly));
     pour(silo.short, SHORT, left(provider?.short));
-    silo.name.element.textContent = provider?.name ?? t.provider;
+    const name = provider?.name ?? t.provider;
+    silo.name.element.textContent = name;
     silo.plan.element.textContent = provider?.plan ?? "";
     silo.sign.element.textContent = delivery(provider);
-    // A sign that only says when is small print, and the page hides it from
-    // far out; one that says out or unknown is read from anywhere.
+    // The sign's class says what it holds, for the page's far rules: one that
+    // only says when is small print, hidden from far out; one that says out is
+    // read from anywhere, and on a narrow window the page puts its provider's
+    // name before it, from data-provider; one that says unknown is hidden from
+    // far out on a narrow window only.
     const level = left(provider?.weekly);
-    silo.sign.element.className = level !== undefined && level > 0 ? "label fuel plain" : "label fuel";
+    silo.sign.element.className = level === undefined ? "label fuel unknown" : level > 0 ? "label fuel plain" : "label fuel out";
+    silo.sign.element.dataset.provider = name;
     object.userData.provider = provider;
   }
 }

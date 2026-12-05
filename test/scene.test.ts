@@ -79,6 +79,7 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
   class Element {
     style = {};
+    dataset = {};
     ownerDocument = { defaultView: { Element } };
     parentNode = null;
     setAttribute() {}
@@ -2559,7 +2560,7 @@ describe("the providers' silos", () => {
   const quota = (...providers: Provider[]): Quota => ({ taken_at: "2099-01-01T00:00:00Z", providers });
   // The fixture's crew are kimi and claude: a silo each.
   const towers = () => draw(layout(yard), kit).towers;
-  const parts = (o: THREE.Object3D) => o.userData.silo as { week: THREE.Mesh; short: THREE.Mesh; name: { element: { textContent: string } }; plan: { element: { textContent: string } }; sign: { element: { textContent: string; className: string } } };
+  const parts = (o: THREE.Object3D) => o.userData.silo as { week: THREE.Mesh; short: THREE.Mesh; name: { element: { textContent: string } }; plan: { element: { textContent: string } }; sign: { element: { textContent: string; className: string; dataset: { provider?: string } } } };
   const colour = (m: THREE.Mesh) => (m.material as THREE.MeshStandardMaterial).color.getHex();
   const of = (all: THREE.Object3D[], key: string) => all.find((o) => o.userData.tower.provider === key)!;
 
@@ -2589,7 +2590,11 @@ describe("the providers' silos", () => {
     expect(claude.name.element.textContent).toBe("CLAUDE");
     expect(claude.plan.element.textContent).toBe("max");
     expect(claude.sign.element.textContent).toBe(`resets ${at(next)}`);
+    // The sign's class says what it holds, and it carries the provider's name for a narrow window's far rule (style.css).
+    expect(claude.sign.element.className).toBe("label fuel plain");
+    expect(claude.sign.element.dataset.provider).toBe("CLAUDE");
     expect(full.name.element.textContent).toBe("KIMI");
+    expect(full.sign.element.dataset.provider).toBe("KIMI");
     expect(full.plan.element.textContent).toBe("");
     // Both outside the silo, to its right, the five hours' beyond the week's.
     const kimi = of(all, "kimi");
@@ -2648,19 +2653,25 @@ describe("the providers' silos", () => {
     expect(kimi.week.visible).toBe(false);
     expect(kimi.short.visible).toBe(false);
     expect(kimi.sign.element.textContent).toBe(`out · resets ${at(next)}`);
-    // Read from far out too, where a sign that only says when is hidden.
-    expect(kimi.sign.element.className).toBe("label fuel");
+    // Read from far out too, where a sign that only says when is hidden, and a narrow window says whose.
+    expect(kimi.sign.element.className).toBe("label fuel out");
+    expect(kimi.sign.element.dataset.provider).toBe("KIMI");
     // The next delivery fills it again.
     filled(0);
     expect(kimi.week.visible).toBe(true);
     expect(colour(kimi.week)).toBe(iron);
+    expect(kimi.sign.element.className, "a sign that was out is not out once it is filled").toBe("label fuel plain");
   });
 
   test("a provider the quota does not have, and no quota at all, is a silo with empty indicators that says unknown", () => {
     const all = towers();
     refuel(all, quota(provider("claude", 10, 10)));
     expect(parts(of(all, "kimi")).sign.element.textContent).toBe("unknown");
+    // A sign that says unknown is classed so, which a narrow window's far rule hides (style.css).
+    expect(parts(of(all, "kimi")).sign.element.className).toBe("label fuel unknown");
     expect(parts(of(all, "kimi")).name.element.textContent).toBe("kimi");
+    // Without the provider's name the sign has its key, as the name over the roof does.
+    expect(parts(of(all, "kimi")).sign.element.dataset.provider).toBe("kimi");
     expect(parts(of(all, "kimi")).week.visible).toBe(false);
     expect(parts(of(all, "claude")).week.visible).toBe(true);
     refuel(all, undefined);
@@ -2668,11 +2679,15 @@ describe("the providers' silos", () => {
       expect(parts(o).week.visible).toBe(false);
       expect(parts(o).short.visible).toBe(false);
       expect(parts(o).sign.element.textContent).toBe("unknown");
+      expect(parts(o).sign.element.className).toBe("label fuel unknown");
+      expect(parts(o).sign.element.dataset.provider).toBe(parts(o).name.element.textContent);
     }
     // Five hours alone say nothing of the week: their indicator is filled, the sign is not.
     refuel(all, quota(provider("kimi", undefined, 50)));
     expect(parts(of(all, "kimi")).short.visible).toBe(true);
     expect(parts(of(all, "kimi")).sign.element.textContent).toBe("unknown");
+    expect(parts(of(all, "kimi")).sign.element.className).toBe("label fuel unknown");
+    expect(parts(of(all, "kimi")).sign.element.dataset.provider).toBe("KIMI");
   });
 
   test("the sign and the tip in words", () => {

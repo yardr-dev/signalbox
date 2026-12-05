@@ -128,7 +128,7 @@ test("the drawings' own sheet names none of the colours: it uses chrome.css's", 
   expect(drawings).toContain("var(--dusk-900)");
 });
 
-test("far out, a window 599px wide or less hides every label but the depots' names and a tower that is out, and a wider one hides what it did", () => {
+test("far out, a window 599px wide or less hides every label but the depots' names and a tower that is out, with its provider's name, and a wider one hides what it did", () => {
   // A phone's first view is a pixel or two to a unit of ground, and the labels, at their
   // full size, covered the yard. A desktop's first view is below FAR as well, and its
   // stages' names are what the page is about. So the line is the width, not the zoom and
@@ -152,7 +152,13 @@ test("far out, a window 599px wide or less hides every label but the depots' nam
     expect(body(selector, phone[0]![2]!)).toContain("display: none;");
   }
   expect(narrow, "a depot's name is read from far out").not.toContain("#yard.far .label.depot");
-  expect(narrow, "a tower that is out, or whose level nobody knows, says so from far out").not.toContain("#yard.far .label.fuel");
+  // A tower whose level nobody knows says nothing from that far, and a yard with no quota has
+  // no other state. One that is out is read from anywhere, and with its name hidden it says whose.
+  expect(narrow, "a tower whose level nobody knows says nothing from far out").toContain("#yard.far .label.fuel.unknown");
+  expect(narrow, "a tower's sign is not hidden whole").not.toContain("#yard.far .label.fuel");
+  expect(narrow, "a tower that is out is read from far out").not.toContain("#yard.far .label.fuel.out");
+  expect(body("#yard.far .label.fuel.out::before", phone[0]![2]!), "a tower that is out says whose").toContain("attr(data-provider)");
+  expect(body("#yard.far .label.fuel.out", phone[0]![2]!), "its pill ends at the tower's middle, clear of the depots' names").toContain("translate: -50% 0;");
 
   // Outside the query, in any window: the buildings' signs and the towers' small print, as before.
   expect(hidden(text.replace(query, "")).sort()).toEqual(["#yard.far .label.fuel.plain", "#yard.far .label.group", "#yard.far .label.plan"]);
