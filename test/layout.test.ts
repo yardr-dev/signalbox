@@ -14,6 +14,7 @@ import {
   CREW_PITCH,
   CREW_Z,
   DEPOT_PITCH,
+  END_X,
   FIRST_TRACK_Z,
   FLOW_PITCH,
   GROUND_Z,
@@ -48,6 +49,7 @@ import {
   sources,
   STAGE_PITCH,
   stationName,
+  STEP_X,
   TAIL_PITCH,
   TAIL_X,
   TOWER_X,
@@ -1482,7 +1484,7 @@ describe("a placed track", () => {
       });
     });
 
-    test("a figure at work stands beside its wagon, in its bay: level with it, midway between its bay's rail and the one before it, and on the slab's edge for a wagon on the rail", () => {
+    test("a figure at work stands beside its wagon: at its wagon's right end on its bay's track, STEP_X further right for each bay behind the first, for a wagon in a bay, and on the slab's edge, level with it, for a wagon on the rail", () => {
       // pier-a to pier-d at work, oldest first: the first bays have them, and with fewer bays than sessions the rest stand behind on the rail, where slots 1 and 2 are.
       for (const limit of [2, 3, 4]) {
         const y = crewed(limit);
@@ -1495,10 +1497,15 @@ describe("a placed track", () => {
         expect(figures.map((w) => [w.key, w.slot]), `limit ${limit}`).toEqual([["pier-a", 0], ["pier-b", 1], ["pier-c", 2], ["pier-d", 3]]);
         figures.forEach((w, i) => {
           const why = `limit ${limit}, ${w.key}`;
-          expect(w.at.x, why).toBe(where(l, w.key).x);
-          // The first bay is the rail's own, and so are the slots behind the bays.
-          expect(w.at.z, why).toBe(i === 0 || i >= limit ? p.at.z - WORK_Z : p.bays![i]!.z + GRID / 2);
-          // Its gate is level with it, behind the platform; its wagon stands towards the track.
+          // The first bay is the rail's own, and so are the slots behind the bays: the others are in a bay.
+          const bay = i > 0 && i < limit;
+          // In a bay, at the right end of its wagon, the end the camera sees, on the bay's track, and STEP_X further right for each bay behind the first, so that the figure in front does not stand over it; on the rail, level with it.
+          const wagon = where(l, w.key).x;
+          expect(w.at.x, why).toBe(bay ? wagon + END_X + (i - 1) * STEP_X : wagon);
+          expect(w.at.z, why).toBe(bay ? p.bays![i]!.z : p.at.z - WORK_Z);
+          // A figure in a bay stands on its bay's straight, which ends PIECE right of the platform's middle, with its feet (0.2 either side) too: not on the turnout past it.
+          if (bay) expect(w.at.x + 0.2, why).toBeLessThanOrEqual(p.at.x + PIECE);
+          // Its gate is level with it, behind the platform; it looks up the page, as it does on the rail.
           expect(w.gate, why).toEqual({ x: w.at.x, z: rail + SHED_Z - GROUND_Z });
           expect(w.reach, why).toBe(-1);
         });

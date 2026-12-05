@@ -208,9 +208,11 @@
   then the two places behind the first, on the rail; a count of bays says
   how many more the limit allows. `bayCount` is the count of bays a stage's
   limit gives, and `forSlots` the order beads take a platform's places in:
-  the replay uses both, so it and the layout agree. A session's figure stands beside its wagon,
-  level with it, and in a bay midway between the bay's rail and the one
-  before it.
+  the replay uses both, so it and the layout agree. A session's figure stands
+  beside its wagon: on the slab's edge, level with it, for a wagon on the
+  rail, and at the right end of a wagon in a bay, on the bay's track, the end
+  the camera sees, `STEP_X` further right for each bay behind the first, so
+  that the figure of the bay in front does not stand over it.
 - `src/pieces.ts`: the track pieces on a grid of 1.5, pure, with no three.js:
   a straight under each platform, and quarter turns of one radius, 4.5. The
   rule says which offsets between two platforms they can join: level (a

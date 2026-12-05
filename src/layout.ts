@@ -80,10 +80,18 @@ export const GROUND_Z = 1.1;
 
 // Where a figure works: this far from the platform's middle towards its
 // track, on the platform's edge, beside a wagon on the rail. Beside one in a
-// bay it stands in the bay, half a step of the grid from the bay's rail,
-// towards the slab. One whose wagon is not drawn works at the platform's left
-// end, where the count is, a step apart from the next.
+// bay it stands on that bay's track, END_X right of the wagon's middle (half
+// a wagon, and 0.4 clear of its buffer): at the end the camera sees, where the
+// wagon of a bay nearer the reader does not hide it. The camera sees each bay
+// behind up the page and to the right of the one before, so the hat of a
+// figure at one x in each would stand over the legs of the next: the figure of
+// bay 2 stands STEP_X right of bay 1's, bay 3's another, the last 5.7 right of
+// its platform's middle, short of the 6 (PIECE) where its straight ends. One
+// whose wagon is not drawn works at the platform's left end, where the count
+// is, a step apart from the next.
 export const WORK_Z = 0.3;
+export const END_X = 1.75;
+export const STEP_X = 0.5;
 export const TAIL_X = 0.4;
 export const TAIL_PITCH = 0.6;
 // A platform's lamp, from its left end.
@@ -297,7 +305,8 @@ export interface Work {
   at: Point;
   // Behind the platform, level with at: where the way there leaves the ground.
   gate: Point;
-  // Which way on z its wagon stands from it.
+  // Which way on z its wagon stands from it, and so which way it looks. One at
+  // the right end of a wagon in a bay stands at its z, and looks up the page.
   reach: 1 | -1;
   // Its session ended badly: the figure sits here, and is not out.
   sat?: true;
@@ -901,13 +910,16 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         });
 
         // A session of a crew is a figure at work here, beside its wagon: on
-        // the platform's edge for a wagon on the rail, and where the platform
-        // has bays, in its wagon's bay, midway between that bay's rail and
-        // the one before it, nearer the slab. Or at the platform's left end
-        // when its wagon is only counted, or stands past the slab behind a
-        // train. A bead people work, and one a script works, is no figure's;
-        // nor is a wagon behind a train that stands elsewhere, or is not
-        // drawn. A session that ended badly left its figure where it worked.
+        // the platform's edge, level with it, for a wagon on the rail; and
+        // for a wagon in a bay, on that bay's track at the wagon's right end,
+        // the end the camera sees, so the wagon of a bay nearer the reader
+        // does not hide it, and STEP_X further right for each bay behind the
+        // first, so that the figure of a bay nearer does not either. Or at
+        // the platform's left end when its wagon is only counted, or stands
+        // past the slab behind a train. A bead people work, and one a script
+        // works, is no figure's; nor is a wagon behind a train that stands
+        // elsewhere, or is not drawn. A session that ended badly left its
+        // figure where it worked.
         let tail = 0;
         // Every wagon of a platform with bays stands alongside its slab, the
         // fourth bay's too; behind a train the fourth vehicle stands past it.
@@ -917,8 +929,11 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
           const s = drawn.indexOf(b);
           const wagon = stood.get(b);
           const beside = wagon !== undefined && (inBays || s < SLOTS);
-          const wx = beside ? wagon.x : x - PLATFORM_LENGTH / 2 + TAIL_X + tail++ * TAIL_PITCH;
-          const wz = beside && wagon.z !== rail ? wagon.z + away * (GRID / 2) : platformZ - away * WORK_Z;
+          // A wagon off the rail stands in a bay: the one whose front it is.
+          const offRail = beside && wagon.z !== rail;
+          const bay = offRail ? fronts.findIndex((f) => f.z === wagon.z) : 0;
+          const wx = offRail ? wagon.x + END_X + (bay - 1) * STEP_X : beside ? wagon.x : x - PLATFORM_LENGTH / 2 + TAIL_X + tail++ * TAIL_PITCH;
+          const wz = offRail ? wagon.z : platformZ - away * WORK_Z;
           out.work.push({
             key: b.id,
             bead: b,
