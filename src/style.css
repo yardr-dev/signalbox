@@ -107,6 +107,28 @@ body.past .label.now {
   display: none;
 }
 
+/* A phone's first view is a pixel or two to a unit of ground, and the labels
+   still draw at full size, so the stages' names, the crews', the peers' and
+   the counts pile on the beds. On a narrow window only the depots' names show,
+   and a tower that is out, which neither rule hides. The rest come back on the
+   way in. The width tells a phone from a desktop. The zoom does not, because a
+   desktop's first view is below FAR too and its stages' names fit. A touch
+   screen does not either, since a tablet at 1024px has the desktop's zoom.
+   599px is the width chrome.css calls a phone. */
+@media (max-width: 599px) {
+  #yard.far .label.stage,
+  #yard.far .label.flow,
+  #yard.far .label.crew,
+  #yard.far .label.now,
+  #yard.far .label.wire,
+  #yard.far .label.peer,
+  #yard.far .label.tower,
+  #yard.far .label.count,
+  #yard.far .label.goods {
+    display: none;
+  }
+}
+
 #tip {
   position: fixed;
   display: none;

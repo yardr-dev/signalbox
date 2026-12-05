@@ -120,7 +120,10 @@ drawings' dusk with the labels turned round. The page takes it when the
 reader's system is dark; Night on the bar says otherwise, and the browser
 remembers that until it is what the system says anyway. The camera looks down
 at an angle and is orthographic, as it was: nothing grows smaller with
-distance, so the yard reads as a map.
+distance, so the yard reads as a map. Far out, under 14 pixels to a unit
+of ground (`FAR` in `src/view.ts`), the page hides the buildings' signs and the
+towers' small print, and in a window 599px wide or less, a phone's, it hides
+every label but the depots' names and a tower that is out, until you zoom in.
 
 A browser that refuses or drops the picture gets a light one (`src/canvas.ts`):
 no shadow, no antialiasing and one pixel to one of the page's, with the yard,

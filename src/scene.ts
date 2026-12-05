@@ -599,7 +599,8 @@ function tower(t: Tower, kit: Kit): THREE.Object3D {
     week: gauge(g, WEEK_X, WEEK),
     short: gauge(g, SHORT_X, SHORT),
     // The provider a line over its plan, both over the roof: from far out
-    // the page shows the provider alone.
+    // the page shows the provider alone, and on a narrow window not even
+    // that (style.css).
     name: label(t.provider, "tower", 0, TOWER_HEIGHT, 0, [0.5, 2]),
     plan: label("", "plan", 0, TOWER_HEIGHT, 0, [0.5, 1]),
     sign: label(UNKNOWN, "fuel", 0, 0, SILO_WALL + 0.3, [0.5, 0]),

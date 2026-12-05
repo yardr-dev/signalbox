@@ -3,16 +3,21 @@ import { readFile } from "node:fs/promises";
 import { css, dress } from "../src/palette";
 
 // The head, the note and the bar are the picture's as well as the drawings':
-// chrome.css has their colours, and dusk.css the drawings' own rules.
+// chrome.css has their colours, and dusk.css the drawings' own rules. style.css
+// is the picture's own, its labels among them.
 const sheet = new TextDecoder().decode(await readFile(new URL("../src/chrome.css", import.meta.url)));
 const drawings = new TextDecoder().decode(await readFile(new URL("../src/dusk.css", import.meta.url)));
+const picture = new TextDecoder().decode(await readFile(new URL("../src/style.css", import.meta.url)));
 
 // What a rule declares, as the sheet writes it: from its selector to the
 // next closing brace. text is the whole sheet unless a part of it is asked for.
 function body(rule: string, text = sheet): string {
-  const at = text.indexOf(`${rule} {`);
-  if (at < 0) throw new Error(`no rule for ${rule}`);
-  return text.slice(at, text.indexOf("}", at));
+  const clean = text.replace(/\/\*[\s\S]*?\*\//g, "");
+  const found = [...clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((match) =>
+    match[1]!.split(",").some((selector) => selector.trim() === rule),
+  );
+  if (!found) throw new Error(`no rule for ${rule}`);
+  return found[2]!;
 }
 
 // The colours a rule names: the drawings' by night, and what the day gives
@@ -121,4 +126,34 @@ test("the head's four counts wrap where the head is too narrow for them, each co
 test("the drawings' own sheet names none of the colours: it uses chrome.css's", () => {
   expect(drawings).not.toMatch(/^\s*--(dusk|ink|yard|brass|signal)-[a-z0-9]+:/m);
   expect(drawings).toContain("var(--dusk-900)");
+});
+
+test("far out, a window 599px wide or less hides every label but the depots' names and a tower that is out, and a wider one hides what it did", () => {
+  // A phone's first view is a pixel or two to a unit of ground, and the labels, at their
+  // full size, covered the yard. A desktop's first view is below FAR as well, and its
+  // stages' names are what the page is about. So the line is the width, not the zoom and
+  // not a touch screen. A rule is a list, which body() finds only by its last selector, so
+  // this reads the selectors that say `display: none`, as the test above does for
+  // chrome.css. A query is read as its block, with rules one level deep.
+  const text = picture.replace(/\/\*[\s\S]*?\*\//g, "");
+  const query = /@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g;
+  const hidden = (css: string) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /\bdisplay:\s*none;/.test(m[2]!))
+      .flatMap((m) => m[1]!.split(",").map((one) => one.trim()))
+      .filter((s) => s.startsWith("#yard.far "));
+
+  const phone = [...text.matchAll(query)].filter((m) => m[2]!.includes("#yard.far "));
+  expect(phone.map((m) => m[1]!.trim()), "a narrow window's far rules stand in one query, of width alone").toEqual(["(max-width: 599px)"]);
+  const narrow = hidden(phone[0]![2]!);
+  for (const kind of ["stage", "flow", "crew", "now", "wire", "peer", "tower", "count", "goods"]) {
+    const selector = `#yard.far .label.${kind}`;
+    expect(narrow, kind).toContain(selector);
+    expect(body(selector, phone[0]![2]!)).toContain("display: none;");
+  }
+  expect(narrow, "a depot's name is read from far out").not.toContain("#yard.far .label.depot");
+  expect(narrow, "a tower that is out, or whose level nobody knows, says so from far out").not.toContain("#yard.far .label.fuel");
+
+  // Outside the query, in any window: the buildings' signs and the towers' small print, as before.
+  expect(hidden(text.replace(query, "")).sort()).toEqual(["#yard.far .label.fuel.plain", "#yard.far .label.group", "#yard.far .label.plan"]);
 });
