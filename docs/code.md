@@ -315,7 +315,11 @@
   a hair over the bed and under the rails. Both pages draw it, so it is one
   piece of code in one tone. It stands in the scene beside the picture and
   not in it, since `draw` makes the picture's root anew and `release` frees
-  meshes only. `src/view.ts` is
+  meshes only. `SlabMark` is the sandbox's frame for a platform's slab: one
+  flat mesh, `PLATFORM_LENGTH` by `PLATFORM_WIDTH` outside and 0.15 wide, a
+  hair over the slab's top, in the accent blue of the hour (`accentAt` in
+  `src/palette.ts`) and not lit. The page holds it as it does `Grid`.
+  `src/view.ts` is
   how a yard is looked at, for both pages: the scene with its ground, the
   light of the sky and the sun with its shadows, the camera that looks down
   at it, orthographic and turned a little off the tracks, the controls that
@@ -391,7 +395,14 @@
   is past the slop, 5 px with a mouse and 10 with a finger: the controls stop
   panning, the card closes, and the platform follows the pointer in steps of
   the grid to the spots `placeAt` accepts, and stays at the last one where it
-  refuses. A second finger does not move it. Every platform of the track is
+  refuses. A second finger does not move it. The press shows the platform it
+  caught at once, with no hold, by a `SlabMark` on its slab, in the hour's
+  blue: it follows the platform as it moves, and goes on release or cancel;
+  a press that caught none, or a second finger, shows none. A mouse over a
+  slab that a press would take, one that was added too, shows the open hand
+  (`grab`), and the closed one (`grabbing`) while it moves; over a plus, the
+  track between two platforms or the name of a platform that was added it
+  shows the pointer. Every platform of the track is
   put where the page starts, on the grid (the rows are half a unit off it, all
   alike), as the `placed` that `layout` takes, so the track is laid from
   the pieces at once and a stage that works several beads at once has its

@@ -59,8 +59,9 @@ joins it again after, so a wagon that is being worked stands in a bay of its
 own and keeps it while it stays at the stage, and a count says how many more
 the stage could work. The day plays again
 on the changed track. The two ends of the track stay as
-they are. A faint grid lies on the ground, and a drag on a platform moves it a
-step of the grid at a time, to the places the track's straights and quarter
+they are. A faint grid lies on the ground. A press on a platform outlines it at
+once, and a mouse over one shows an open hand; a drag moves it a step of the
+grid at a time, to the places the track's straights and quarter
 turns can reach: the track lays itself round it, a stage keeps its place when
 you rename it, add one or take one off, and a drag on empty ground still pans.
 Once you have added a stage, the bar has a "Take this line" button.

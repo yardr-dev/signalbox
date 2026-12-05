@@ -123,6 +123,13 @@ const mocha: Record<Accent, number> = {
 // The accents as they are now: dress changes them with the tones.
 export const accents: Record<Accent, number> = { ...latte };
 
+// An accent as the hour has it, whatever the palette is dressed in now: for
+// what a page keeps beside the picture and dresses itself, as it does the grid
+// (gridTone), and not through paint.
+export function accentAt(of: Accent, dark: boolean): number {
+  return (dark ? mocha : latte)[of];
+}
+
 // What stands, by its kind: two accents, the second a neighbour of the
 // first. A building of boxes has its walls in one and its roof in the other.
 // One of the kit's keeps its texture, and has the first where the kit had

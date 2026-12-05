@@ -33,7 +33,8 @@ import { palette } from "./palette";
 import { snap } from "./pieces";
 import { Player, SPEEDS } from "./player";
 import { line, trains, type State } from "./replay";
-import { draw, Grid, PLATFORM_HEIGHT, refuel, release, Stock, type Show } from "./scene";
+import { draw, Grid, PLATFORM_HEIGHT, refuel, release, SlabMark, Stock, type Show } from "./scene";
+import { clearHoverCursor, setHoverCursor } from "./sandbox-cursor";
 import { tar } from "./tar";
 import { dressPage, PIXEL_RATIO, SLOP, View, type Spot } from "./view";
 import "./style.css";
@@ -117,7 +118,9 @@ type Target = { gap: Gap } | { platform: Platform };
 // A press on the slab of a platform of a main line, which becomes a drag of it
 // once the pointer passes the slop: the pointer, the platform's key, where the
 // press was on the page and where on the ground at the slab's top, and the
-// platform's spot when the drag began. Until then the press may be a tap.
+// platform's spot when the drag began. Until then the press may be a tap. A
+// press that catches a stage is shown at once by the mark on its slab
+// (SlabMark), with no hold: where a press lands tells a move from a pan.
 interface Grab {
   id: number;
   key: string;
@@ -278,6 +281,11 @@ async function start() {
   grid.dress(system.matches);
   grid.lay(stands.boards);
   scene.add(grid.root);
+  // The mark on the slab of the platform a press has caught (src/scene.ts): the
+  // page's too, in the scene beside the picture, and in the hour's blue.
+  const outline = new SlabMark();
+  outline.dress(system.matches);
+  scene.add(outline.root);
 
   // Drawn again on the next frame, and on every frame while anything moves.
   let stale = true;
@@ -298,6 +306,7 @@ async function start() {
     dressPage(system.matches, undefined);
     ground.setHex(palette.ground);
     grid.dress(system.matches);
+    outline.dress(system.matches);
     stale = true;
   });
 
@@ -471,6 +480,12 @@ async function start() {
     const on = at && platformAt(stands, { x: at.x, z: at.z });
     return at && on && !on.siding ? { id: e.pointerId, key: on.key, x: e.clientX, y: e.clientY, at } : undefined;
   };
+  // The mark on the slab of the platform with this key, where it stands now, for
+  // as long as a press holds it; none for a press that caught no platform.
+  const hold = (key?: string) => {
+    outline.show(stands.platforms.find((p) => p.key === key)?.at);
+    stale = true;
+  };
   // Whether the visitor has moved a platform by hand: the track is then theirs
   // and the view too, and an edit leaves both as they are.
   let dragged = false;
@@ -508,15 +523,18 @@ async function start() {
     placed[g.key] = spot;
     dragged = true;
     moved();
+    // The picture was drawn anew: the mark goes with the platform.
+    hold(g.key);
   };
   // The drag is over, or was cancelled: the platform stays at the last spot it
-  // was given, and the controls pan again.
+  // was given, the mark leaves it, and the controls pan again.
   const drop = () => {
     if (grab?.from !== undefined) {
       controls.enabled = true;
       host.style.cursor = "";
     }
     grab = undefined;
+    hold();
   };
 
   // A tap or a click, not the end of a drag or a pinch: one pointer, up where
@@ -529,8 +547,12 @@ async function start() {
   host.addEventListener("pointerdown", (e) => {
     down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined;
     // A second finger goes unheard by a drag that is going, and ends a press
-    // that might have become one: it is a pinch.
-    if (grab?.from === undefined) grab = down && grabbing(e);
+    // that might have become one: it is a pinch. The mark shows the stage a
+    // press has caught, and goes where the press caught none.
+    if (grab?.from === undefined) {
+      grab = down && grabbing(e);
+      hold(grab?.key);
+    }
   });
   host.addEventListener("pointercancel", (e) => {
     down = undefined;
@@ -550,14 +572,24 @@ async function start() {
     else shut();
   });
   // A mouse over a plus lights it, and over a platform that was added shows the
-  // pointer, until a form is open or a drag begins. A finger has no hover: the
-  // plus is there to be seen.
+  // pointer; over a slab that a press would take, added or not, it shows the open
+  // hand instead, until a form is open or a drag begins. A finger has no hover:
+  // the plus is there to be seen.
   host.addEventListener("pointermove", (e) => {
     if (grab?.id === e.pointerId) drag(e, grab);
-    if (chosen === undefined && e.pointerType === "mouse") light(e.buttons === 0 ? over(e) : undefined);
+    if (chosen === undefined && e.pointerType === "mouse") {
+      const idle = e.buttons === 0;
+      light(idle ? over(e) : undefined);
+      // light sets the cursor when what is lit changes, and the hand comes and
+      // goes with the same thing lit, or none: it is set on every move.
+      if (idle) setHoverCursor(host, !!grabbing(e), !!lit);
+    }
   });
   host.addEventListener("pointerleave", () => {
-    if (chosen === undefined) light(undefined);
+    if (chosen === undefined) {
+      light(undefined);
+      clearHoverCursor(host, grab?.from !== undefined);
+    }
   });
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") shut();

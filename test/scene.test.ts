@@ -7,11 +7,11 @@ import snapshot from "../public/yard.json";
 import { DESCRIPTION, pageAlias, play, type Description } from "../src/demo";
 import { addStage } from "../src/edit";
 import { banded, CHIMNEY, COLOUR, coloured, accented, flat, HAT, loadKit, SILO_HEIGHT, TINT, toned, type Kit, type Part } from "../src/kit";
-import { HEADSHUNT, layout, people, PLACE_X, RETURN_Z, SHED_WIDTH, SIDING_Z, type Board, type Gate, type Layout, type Shed } from "../src/layout";
+import { HEADSHUNT, layout, people, PLACE_X, PLATFORM_LENGTH, PLATFORM_WIDTH, RETURN_Z, SHED_WIDTH, SIDING_Z, type Board, type Gate, type Layout, type Shed } from "../src/layout";
 import { curve, GOODS_END, goodsSeconds, measure, PUFF_SECONDS, PUFFS, RUN_OUT, station, turnout, TWEEN_MIN, WALK_MAX } from "../src/motion";
-import { accents, building, dress, engine, fault as tint, hat, iron, lamp, liveried, livery, paint, palette, SHADE, shade, smoke, stand, steam, tinted, weathering, type Accent, type Tone } from "../src/palette";
+import { accentAt, accents, building, dress, engine, fault as tint, hat, iron, lamp, liveried, livery, paint, palette, SHADE, shade, smoke, stand, steam, tinted, weathering, type Accent, type Tone } from "../src/palette";
 import { BACKLOG, COUPLING } from "../src/shunt";
-import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, Grid, GRID_Y, house, Rails, refuel, release, resets, sign, SLEEPER_SPACING, SLEEPER_THICK, Stock, titled, waited, wrong } from "../src/scene";
+import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, Grid, GRID_Y, house, PLATFORM_HEIGHT, Rails, refuel, release, resets, sign, SlabMark, SLEEPER_SPACING, SLEEPER_THICK, Stock, titled, waited, wrong } from "../src/scene";
 import { SNOW, SNOWFLAKE } from "../src/theme";
 import { bayed, bays, stretches } from "../src/pieces";
 import type { Bead, Edge, Provider, Quota, Yard } from "../src/yard";
@@ -881,6 +881,11 @@ describe("the palette", () => {
     const mauve = paint("mauve");
     const rusted = tinted(mauve, weathering.rusted) as THREE.MeshLambertMaterial;
     expect(accents).toEqual(latte);
+    // An accent as an hour has it is asked for by the hour, whatever the palette wears.
+    for (const name of Object.keys(latte) as Accent[]) {
+      expect(accentAt(name, false), name).toBe(latte[name]);
+      expect(accentAt(name, true), name).toBe(mocha[name]);
+    }
     expect(mauve.color.getHex()).toBe(latte.mauve);
     expect(shade("mauve")).toBe(latte.mauve);
     expect(shade("wall")).toBe(palette.wall);
@@ -2991,5 +2996,78 @@ describe("the grid on the depots' ground", () => {
       if (o instanceof THREE.Line) found++;
     });
     expect(found).toBe(0);
+  });
+});
+
+describe("the mark on a slab", () => {
+  afterAll(() => dress(false));
+
+  // What the mark covers, as the world has it: where its corners are.
+  const covered = (mark: SlabMark) => new THREE.Box3().setFromObject(mark.root);
+  // The frame's area: the triangles of its mesh, which a hole in it takes out.
+  const area = (geometry: THREE.BufferGeometry) => {
+    const at = geometry.getAttribute("position");
+    const index = geometry.getIndex()!;
+    const corner = (i: number) => new THREE.Vector3().fromBufferAttribute(at, index.getX(i));
+    let sum = 0;
+    for (let i = 0; i < index.count; i += 3) sum += new THREE.Triangle(corner(i), corner(i + 1), corner(i + 2)).getArea();
+    return sum;
+  };
+
+  test("it is one mesh, hidden until it is shown, and not lit: the sun and the shade do not change its colour", () => {
+    const mark = new SlabMark();
+    expect(mark.root).toBeInstanceOf(THREE.Mesh);
+    expect(mark.root.visible).toBe(false);
+    expect(mark.root.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+  });
+
+  test("shown at a slab's middle it is centred there, on the slab's top, a hair over it; shown at none it is hidden", () => {
+    const mark = new SlabMark();
+    mark.show({ x: 10, z: 3 });
+    expect(mark.root.visible).toBe(true);
+    expect(mark.root.position.toArray()).toEqual([10, PLATFORM_HEIGHT + GRID_Y, 3]);
+    const middle = covered(mark).getCenter(new THREE.Vector3());
+    expect(middle.x).toBeCloseTo(10, 5);
+    expect(middle.y).toBeCloseTo(PLATFORM_HEIGHT + GRID_Y, 5);
+    expect(middle.z).toBeCloseTo(3, 5);
+    // Over the slab's top and not in it, which is PLATFORM_HEIGHT.
+    expect(PLATFORM_HEIGHT + GRID_Y).toBeGreaterThan(PLATFORM_HEIGHT);
+    // Another middle moves it; none hides it, and a middle shows it again.
+    mark.show({ x: -4.5, z: 12 });
+    expect(mark.root.position.toArray()).toEqual([-4.5, PLATFORM_HEIGHT + GRID_Y, 12]);
+    mark.show();
+    expect(mark.root.visible).toBe(false);
+    mark.show({ x: 1, z: 2 });
+    expect(mark.root.visible).toBe(true);
+  });
+
+  test("its frame is a slab's length by its width outside, and 0.15 wide, flat and facing up", () => {
+    const { geometry } = new SlabMark().root;
+    geometry.computeBoundingBox();
+    const size = geometry.boundingBox!.getSize(new THREE.Vector3());
+    expect(size.x).toBeCloseTo(PLATFORM_LENGTH, 5);
+    expect(size.y).toBeCloseTo(0, 5);
+    expect(size.z).toBeCloseTo(PLATFORM_WIDTH, 5);
+    // The slab's rectangle less the one 0.15 in from each edge: the hole is a hole.
+    expect(area(geometry)).toBeCloseTo(PLATFORM_LENGTH * PLATFORM_WIDTH - (PLATFORM_LENGTH - 0.3) * (PLATFORM_WIDTH - 0.3), 4);
+    const up = geometry.getAttribute("normal");
+    for (let i = 0; i < up.count; i++) expect(up.getY(i)).toBeCloseTo(1, 5);
+  });
+
+  test("it is the accent blue of the hour, given again when the hour turns: Mocha's by night and Latte's by day, whatever the palette wears", () => {
+    const mark = new SlabMark();
+    const { material } = mark.root;
+    // The palette is in its day dress for the first, and the mark is told night.
+    dress(false);
+    for (const [dark, blue] of [[true, 0x89b4fa], [false, 0x1e66f5], [true, 0x89b4fa]] as const) {
+      mark.dress(dark);
+      expect(material.color.getHex()).toBe(blue);
+    }
+    // Once the palette is dressed as the page dresses it, they are one blue.
+    for (const dark of [true, false]) {
+      dress(dark);
+      mark.dress(dark);
+      expect(material.color.getHex()).toBe(accents.blue);
+    }
   });
 });

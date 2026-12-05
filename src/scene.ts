@@ -4,7 +4,8 @@
 // same through a replay. Stock is what moves: wagons, the shunters that move
 // them, figures, counts and the crews' signs, shown again for every state.
 // Grid is the faint lines over the depots' beds, which a page keeps beside the
-// picture.
+// picture, and SlabMark the frame the sandbox puts on a platform's slab when a
+// press has caught it.
 
 import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
@@ -62,7 +63,7 @@ import {
   walkSeconds,
   type Stop,
 } from "./motion";
-import { building, fault, gridTone, iron, lamp, liveried, paint, smoke, tinted, weathering, type Accent, type Tone } from "./palette";
+import { accentAt, building, fault, gridTone, iron, lamp, liveried, paint, smoke, tinted, weathering, type Accent, type Tone } from "./palette";
 import { bayed, bays, GRID, stretches } from "./pieces";
 import { consist, coord, freight, hauling, keeps, Shunter, shunting, type Haul, type Order, type Plan } from "./shunt";
 import { SNOW, type Theme } from "./theme";
@@ -725,6 +726,46 @@ export class Grid {
     const { colour, opacity } = gridTone[dark ? "night" : "day"];
     this.root.material.color.setHex(colour);
     this.root.material.opacity = opacity;
+  }
+}
+
+// How wide the frame of a SlabMark is, inward from the slab's edge.
+const MARK_WIDTH = 0.15;
+
+// A slab's outline: its rectangle with a rectangle taken out of it, flat in x
+// and z and facing up, centred on the origin.
+function frame(): THREE.ShapeGeometry {
+  const rect = <T extends THREE.Path>(path: T, x: number, z: number): T => path.moveTo(-x, -z).lineTo(x, -z).lineTo(x, z).lineTo(-x, z).closePath();
+  const [x, z] = [PLATFORM_LENGTH / 2, PLATFORM_WIDTH / 2];
+  const shape = rect(new THREE.Shape(), x, z);
+  shape.holes.push(rect(new THREE.Path(), x - MARK_WIDTH, z - MARK_WIDTH));
+  return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
+}
+
+// The mark on the slab of a platform that a press has caught: a frame round
+// its top, as long and as wide as the slab, in the accent blue, so the visitor
+// sees at once which stage a drag would move. One mesh, a hair over the slab
+// as the grid is over the bed, and not lit, so that the sun and the shade do
+// not change its colour. Like Grid it is no part of a picture and the page
+// holds it: draw makes a picture anew whenever the yard changes, which a
+// platform that is dragged does at every step, so the page shows the mark
+// again on the platform's new middle.
+export class SlabMark {
+  readonly root = new THREE.Mesh(frame(), new THREE.MeshBasicMaterial());
+
+  constructor() {
+    this.root.visible = false;
+  }
+
+  // On the slab whose middle is `at`; none hides it.
+  show(at?: Point) {
+    this.root.visible = at !== undefined;
+    if (at) this.root.position.set(at.x, PLATFORM_HEIGHT + GRID_Y, at.z);
+  }
+
+  // The accent blue of the hour, given again when day turns to night.
+  dress(dark: boolean) {
+    this.root.material.color.setHex(accentAt("blue", dark));
   }
 }
 
