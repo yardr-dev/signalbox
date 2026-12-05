@@ -248,11 +248,18 @@
   pan and zoom it, the first view that holds the whole yard above the note
   and the bar, and the two numbers the page asks of the GPU. `src/main.ts` is the
   page: labels, the bead under the pointer, the card
-  of the bead that was clicked, the bar, the arrivals board: the beads in
-  progress and when they are expected, over the yard. On a phone or a touch
-  screen the bar's buttons are 48 px each way, the design system's phone rule,
-  as the sandbox's form has it, and the note, the card and the board stand
-  clear of the taller bar.
+  of the bead that was clicked, the arrivals board: the beads in
+  progress and when they are expected, over the yard. Its head, note and bar
+  are the drawings' (`src/head.ts`, `src/chrome.css`). The head runs along the
+  top and the canvas starts under it. A narrow page wraps the head onto more
+  lines, so the page reads its height and gives it to the stylesheet as
+  `--head-h`. The star card, the bead's card and the board open under the
+  head. The note and the bar run along the bottom, and the first view holds
+  the yard above them. On a phone or a touch screen the bar's buttons are
+  48 px each way, the design system's phone rule, as the sandbox's form has
+  it. The bar is 53 px tall with a mouse and 66 px on a touch screen, one row
+  that scrolls sideways where it must, and the note, the card and the board
+  stand clear of it.
   `sandbox.html` and `src/sandbox.ts` are the sandbox page: `START` played
   in the browser and drawn as the main page draws it, looked at through the
   same view, with a bar of its own that says the yard is made up and nothing
@@ -323,10 +330,15 @@
 - `src/source.ts` is where a page gets its yard from: the serve script's
   `api/snapshot`, else the files of a snapshot of one's own, else the demo.
   The picture and the drawings ask here, so all of them play the same yard.
-- `src/flat.ts` is the page of a drawing: the head with the yard in four
-  counts (at work, wait on you, stopped, standing), the bar, the card, the
-  frames, and, served by the script, the feed and a new snapshot when the
-  yard outgrows the one it has. It is `src/main.ts` without the picture: the
+- `src/head.ts` builds the head of a page: `signalbox /` and the page's name,
+  a line on it, and the yard in four counts. The counts are at work, wait on
+  you, stopped and standing, and a held bead counts as waiting on you. The
+  picture and both drawings build their head here. `tell` counts a yard's
+  beads for it with `tally` of `src/plan.ts`.
+- `src/flat.ts` is the page of a drawing: the head (`src/head.ts`), the bar,
+  the card, the frames, and, served by the script, the feed and a new
+  snapshot when the yard outgrows the one it has. It is `src/main.ts` without
+  the picture: the
   same `Player`, the same card from `src/card.ts`, the same sounds. A view
   (`View`) is told the yard (`lay`), the window's events (`log`), a state
   and how to come to it (`show`: moved to, or put there after a scrub), and
@@ -389,5 +401,13 @@
 - `src/night.ts` is day or night: what the reader's system says, until the
   bar's Night says otherwise, kept for the next visit. The picture and the
   drawings both ask it, so a choice holds across the three.
-- `src/dusk.css` is the drawings' stylesheet, and the one place that names
-  their colours (see [Look](look.md#the-drawings)).
+- `src/chrome.css` styles the head, the note and the bar, which the picture
+  and both drawings share. It is the one place that names their colours (see
+  [Look](look.md#the-drawings)). A page asks for it with `data-chrome` on the
+  root, and `data-day` gives the day's values. The picture's switch and the
+  drawings' both turn `data-day`. The sandbox sets neither, so its bar stays
+  `src/style.css`'s. Every rule stands under `html[data-chrome]`, because the
+  picture has classes of its own, such as a label's `.count`.
+- `src/dusk.css` is the drawings' own stylesheet: the yard's column, the
+  sheet, the plan, the graph, the chips and the card. It uses the colours
+  `src/chrome.css` names.

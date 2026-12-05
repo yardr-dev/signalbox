@@ -142,12 +142,22 @@ the orange, the brass and the signals are a step deeper. yardr's own pages
 are dusk only, so the day is signalbox's, made from yardr's tones.
 At either hour what is written stands 4.5 to 1 or more from the ground it
 is written on, and `test/dusk.test.ts` holds the stylesheet to that.
-`src/dusk.css` is the one place that names their colours, under the names
+`src/chrome.css` is the one place that names their colours, under the names
 yardr's stylesheet gives them: the dusk greys of the ground and the rails
 (`--dusk-950` to `--dusk-500`), the inks of what is written, the yard's
 orange (`--yard-700` to `--yard-300`), brass, and the two signals, green and
 red. The type is yardr's mono stack, IBM Plex Mono first. No face is loaded
 or bundled: a reader without Plex gets the system's mono.
+
+The picture has the drawings' head along its top and their bar along its
+bottom. `src/head.ts` builds the head, and `src/chrome.css` styles it, the
+note and the bar, by day and by night, for the picture and both drawings. The
+head says `signalbox / yard` on the picture and `signalbox / plan` or
+`signalbox / graph` on a drawing, and shows the yard in four counts on all
+three. The bar is the same on all three, and the picture's also has an
+Arrivals button. The picture's Night turns the head and the bar with the
+scene. The 3D picture between them keeps the colours described above. The
+sandbox is none of these, and its bar is its own.
 
 The plan and the graph draw a band for each depot, one under the other,
 each with only its own stages and under its depot's name in a heavier ink.

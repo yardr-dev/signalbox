@@ -3,20 +3,22 @@
 // the page main.ts is, without the picture: the same yard from source.ts,
 // the same replay and bar, the same card, and, served by scripts/serve.mjs,
 // the same feed. What is drawn is the view's (planview.ts, graphview.ts);
-// here are the head, the bar, the card and the frames.
+// here are the head (head.ts, which the picture has too), the bar, the card
+// and the frames.
 
 import { choose, chosen, system } from "./night";
 import type { ViewName } from "./boot";
 import { agreed, ASKING, brief, card, missing, NEEDS_LIVE, NO_ANSWER } from "./card";
 import { listen, served } from "./fault";
 import { GraphView } from "./graphview";
-import { tally } from "./plan";
+import { head } from "./head";
 import { PlanView } from "./planview";
 import { Player, SPEEDS } from "./player";
 import { line, outgrown } from "./replay";
 import { cues, Sound } from "./sound";
 import { events, files, OWN, snapshot, type Snapshot } from "./source";
 import "./dusk.css";
+import "./chrome.css";
 import type { Card, Detail } from "./card";
 import type { State, YardEvent } from "./replay";
 import type { Bead, Yard } from "./yard";
@@ -84,6 +86,9 @@ function tag<K extends keyof HTMLElementTagNameMap>(name: K, cls = "", text = ""
 
 export async function open(name: ViewName) {
   document.documentElement.dataset.view = name;
+  // The head and the bar are the picture's too: chrome.css styles what asks
+  // for it on the root.
+  document.documentElement.dataset.chrome = "";
   // Day or night, as the picture has it (night.ts): the stylesheet's colours
   // turn on the root, before anything is drawn.
   const dusk = byId("night");
@@ -115,22 +120,9 @@ export async function open(name: ViewName) {
   const current = byId("event");
 
   // The head: what the page is, and the yard in four counts.
-  const head = tag("header", "head");
-  const title = tag("div", "title");
-  title.append(tag("b", "", "signalbox"), tag("span", "slash", "/"), tag("span", "name", NAMES[name]));
-  const lede = tag("p", "lede", LEDES[name]);
-  const counts = tag("div", "counts");
-  const count = (tone: string, word: string) => {
-    const item = tag("span", `count ${tone}`);
-    const n = tag("b", "", "0");
-    item.append(tag("i", "led"), n, tag("span", "", word));
-    counts.append(item);
-    return { item, n };
-  };
-  const counted = { work: count("work", "at work"), wait: count("wait", "wait on you"), fault: count("fault", "stopped"), stand: count("stand", "standing") };
-  head.append(title, lede, counts);
+  const heading = head(NAMES[name], LEDES[name]);
   const sheet = tag("div", "sheet");
-  host.append(head, sheet);
+  host.append(heading.root, sheet);
 
   try {
     listen();
@@ -208,17 +200,6 @@ export async function open(name: ViewName) {
     const view: View = name === "plan" ? new PlanView(page) : new GraphView(page);
     view.lay(yard);
 
-    const told = (beads: readonly Bead[]) => {
-      const t = tally(yard, beads);
-      const say = (c: { item: HTMLElement; n: HTMLElement }, n: number) => {
-        c.n.textContent = String(n);
-        c.item.classList.toggle("none", n === 0);
-      };
-      say(counted.work, t.work);
-      say(counted.wait, t.wait + t.held);
-      say(counted.fault, t.fault);
-      say(counted.stand, t.stand);
-    };
     const still: State = { beads: yard.beads, sessions: {}, edges: yard.edges ?? [], works: {} };
 
     const first = log && new Player(yard, log, api && Date.parse(yard.taken_at));
@@ -240,7 +221,7 @@ export async function open(name: ViewName) {
       view.log(window_, cast);
       const present = (how: How) => {
         view.show(player.state, how);
-        told(player.state.beads);
+        heading.tell(yard, player.state.beads);
       };
       document.body.classList.add("replay");
       bar.hidden = false;
@@ -393,7 +374,7 @@ export async function open(name: ViewName) {
     } else {
       view.log([], yard.beads);
       view.show(still, { tween: false });
-      told(still.beads);
+      heading.tell(yard, still.beads);
       frame = (dt) => view.frame(dt, undefined);
       note.textContent = `${demo ? "a made-up yard · " : ""}${yard.depots.length} depots · ${yard.beads.length} open beads · as of ${yard.taken_at.replace("T", " ").replace("Z", " UTC")}`;
     }

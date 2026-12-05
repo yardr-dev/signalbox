@@ -113,13 +113,15 @@ page, [docs/code.md](docs/code.md) each of these files at length.
 - `src/boot.ts`: the page's first step: the picture, or the drawing `?view=` names.
 - `src/source.ts`: where a page gets its yard: the serve script, a snapshot's files, or the demo.
 - `src/flat.ts`: a drawing's page: the head, the bar, the card, the feed.
+- `src/head.ts`: builds the head of a page for the picture and both drawings: its name, a line on it and the yard in four counts.
 - `src/plan.ts`: the plan, pure: a band for each depot with its own columns, the lines, the sidings, a chip for each bead.
 - `src/planview.ts`: draws a plan, and moves its chips from one to the next.
 - `src/graph.ts`: the graph of the day, pure: a band of rows for each depot, and every bead's line through them.
 - `src/graphview.ts`: draws a graph, the clock on it, and the drag that moves the clock.
 - `src/spring.ts`: the spring a chip rides to its place.
 - `src/night.ts`: day or night, as the system or the bar's switch says.
-- `src/dusk.css`: the drawings' colours and type, yardr's own, by night and by day.
+- `src/chrome.css`: the colours and type of the head, the note and the bar on all three views, yardr's own, by night and by day.
+- `src/dusk.css`: the drawings' own rules, in those colours.
 - `src/demo.ts`: the demo's yard, described, and the bare yard the sandbox opens on, and a day played from either; no node in it, so the sandbox plays it in the browser.
 - `src/edit.ts`: adds, renames or takes off a stage of a track of such a description, and says which gap or platform a place on the ground is on, and which plus or platform a press on the page is on, pure.
 - `src/line.ts`, `src/tar.ts`: make the sandbox's track into a yardr line, and pack it as a tar file for the page to give away, pure.

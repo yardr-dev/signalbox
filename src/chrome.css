@@ -1,0 +1,451 @@
+/* The head, the note and the bar of all three views, in yardr's own colours
+   and type: the yard's picture (main.ts) and the plan and the graph (flat.ts)
+   have the same ones, built by head.ts and styled here. A page asks for them
+   with data-chrome on its root; the sandbox does not, and keeps style.css's
+   bar. Every colour of them is named here, once, under the names yardr's own
+   stylesheet gives them: its dusk greys, its orange, its signal green and red,
+   and its mono face. The drawings' own rules (dusk.css) use them too. No face
+   is loaded: the stack is yardr's, and falls to the system's mono. */
+
+html[data-chrome] {
+  --dusk-500: #5f6266;
+  --dusk-600: #46484c;
+  --dusk-700: #333538;
+  --dusk-750: #2a2b2e;
+  --dusk-800: #232426;
+  --dusk-850: #1c1d1f;
+  --dusk-900: #161718;
+  --dusk-950: #101112;
+  --ink-50: #f5f5f5;
+  --ink-100: #e9e9ea;
+  --ink-300: #abadb0;
+  --ink-500: #808286;
+  --yard-300: #eba17e;
+  --yard-400: #e2794a;
+  --yard-500: #d3602f;
+  --yard-600: #b54e22;
+  --yard-700: #8f3c19;
+  --brass-400: #d9a94a;
+  --signal-green: #4cc38a;
+  --signal-red: #e5675a;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: "IBM Plex Sans", "Noto Sans", "Cantarell", "Segoe UI", system-ui, sans-serif;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --dur-fast: 0.12s;
+  --dur-med: 0.18s;
+  --bar-h: 53px;
+  --note-h: 30px;
+  --grid: rgb(255 255 255 / 0.022);
+  --lift: #04050766;
+  color-scheme: dark;
+}
+
+/* By day: the same names on paper. The greys run the other way, light where
+   dusk is dark, the inks are dark, and the orange, the brass and the two
+   signals are deeper so what is written in them reads on the light ground
+   (test/dusk.test.ts holds both hours to 4.5 to 1). yardr's own
+   pages are dusk only: the day is signalbox's, made from yardr's tones. */
+html[data-chrome][data-day] {
+  --dusk-500: #86847f;
+  --dusk-600: #a5a39d;
+  --dusk-700: #c6c4be;
+  --dusk-750: #d7d5cf;
+  --dusk-800: #e2e0da;
+  --dusk-850: #ebe9e4;
+  --dusk-900: #f3f1ed;
+  --dusk-950: #fbfaf8;
+  --ink-50: #161718;
+  --ink-100: #232426;
+  --ink-300: #55575b;
+  --ink-500: #606266;
+  --yard-300: #7d3415;
+  --yard-400: #a04218;
+  --yard-500: #b54e22;
+  --yard-600: #b54e22;
+  --yard-700: #d3602f;
+  --brass-400: #7d590f;
+  --signal-green: #177a4e;
+  --signal-red: #b83a2d;
+  --grid: rgb(0 0 0 / 0.035);
+  --lift: #1617181f;
+  color-scheme: light;
+}
+
+/* What the head, the note and the bar write in, wherever they stand. A
+   drawing's page sets the same on its body (dusk.css); the picture's page has
+   a type and an ink of its own. */
+html[data-chrome] .head,
+html[data-chrome] #note,
+html[data-chrome] #bar {
+  color: var(--ink-100);
+  font: 13px/18px var(--font-mono);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The head: what the page is, a line on it, and the yard in four counts. */
+html[data-chrome] .head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px 24px;
+  flex-wrap: wrap;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--dusk-750);
+  /* A drawing's page is this colour already; the picture's is its ground's. */
+  background: var(--dusk-900);
+}
+
+html[data-chrome] .head .title {
+  display: flex;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+html[data-chrome] .head .title b {
+  font-weight: 600;
+}
+
+html[data-chrome] .head .slash {
+  color: var(--dusk-500);
+}
+
+html[data-chrome] .head .name {
+  color: var(--yard-400);
+}
+
+html[data-chrome] .head .lede {
+  flex: 1 1 320px;
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--ink-500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-chrome] .head .counts {
+  display: flex;
+  gap: 18px;
+  white-space: nowrap;
+}
+
+html[data-chrome] .head .count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-300);
+  transition: opacity var(--dur-med) var(--ease-out);
+}
+
+html[data-chrome] .head .count b {
+  min-width: 1ch;
+  font-weight: 600;
+  color: var(--ink-50);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-chrome] .head .count.none {
+  opacity: 0.45;
+}
+
+html[data-chrome] .head .led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dusk-500);
+}
+
+html[data-chrome] .head .count.work .led {
+  background: var(--signal-green);
+}
+
+html[data-chrome] .head .count.wait .led {
+  background: var(--yard-400);
+}
+
+html[data-chrome] .head .count.fault .led {
+  background: var(--signal-red);
+}
+
+html[data-chrome] .head .count.wait:not(.none) span {
+  color: var(--yard-400);
+}
+
+/* The note: a strip along the bottom, over the bar. */
+html[data-chrome] #note {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  height: var(--note-h);
+  padding: 0 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-top: 1px solid var(--dusk-750);
+  /* The picture's note was a pill (style.css): here it is a strip. */
+  border-radius: 0;
+  font-size: 12px;
+  line-height: calc(var(--note-h) - 1px);
+  color: var(--ink-500);
+  background: var(--dusk-900);
+}
+
+html[data-chrome] body.replay #note {
+  bottom: var(--bar-h);
+}
+
+/* The player's bar, along the bottom: yardr's controls. A row wider than the
+   window scrolls, at any width. The picture's has Arrivals too, so it runs
+   out of room at 1032px, where a drawing's does at 920px. */
+html[data-chrome] #bar {
+  position: fixed;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  height: var(--bar-h);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 20px;
+  overflow-x: auto;
+  border-top: 1px solid var(--dusk-750);
+  background: var(--dusk-850);
+}
+
+html[data-chrome] #bar[hidden] {
+  display: none;
+}
+
+html[data-chrome] #bar button,
+html[data-chrome] #views a,
+html[data-chrome] #demo {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--dusk-700);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 26px;
+  color: var(--ink-300);
+  background: none;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+html[data-chrome] #bar button {
+  cursor: pointer;
+}
+
+html[data-chrome] #bar button[hidden],
+html[data-chrome] #demo[hidden] {
+  display: none;
+}
+
+html[data-chrome] #bar button:active,
+html[data-chrome] #views a:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-chrome] #bar button:hover,
+  html[data-chrome] #views a:hover {
+    border-color: var(--dusk-600);
+    color: var(--ink-50);
+    background: var(--dusk-800);
+  }
+}
+
+html[data-chrome] #bar button:focus-visible,
+html[data-chrome] #views a:focus-visible,
+html[data-chrome] #scrub:focus-visible {
+  outline: 2px solid var(--yard-400);
+  outline-offset: 2px;
+}
+
+html[data-chrome] #bar button[aria-pressed="true"],
+html[data-chrome] #views a[aria-current="page"] {
+  border-color: var(--dusk-600);
+  color: var(--ink-50);
+  background: var(--dusk-750);
+}
+
+html[data-chrome] #bar #play {
+  min-width: 64px;
+  border-color: var(--yard-600);
+  color: #fff;
+  background: var(--yard-600);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-chrome] #bar #play:hover {
+    border-color: var(--yard-500);
+    background: var(--yard-500);
+  }
+}
+
+html[data-chrome] #demo {
+  border-color: transparent;
+  color: var(--brass-400);
+  background: rgb(217 169 74 / 0.1);
+}
+
+html[data-chrome] #speeds,
+html[data-chrome] #views {
+  display: flex;
+  gap: 4px;
+}
+
+html[data-chrome] #views {
+  position: sticky;
+  right: 0;
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  margin-left: auto;
+  padding-left: 16px;
+  border-left: 1px solid var(--dusk-750);
+  background: var(--dusk-850);
+  /* Over the bar's own margin too: nothing shows past it. */
+  box-shadow: 20px 0 0 var(--dusk-850);
+}
+
+/* The scrub: a rail, orange as far as the clock has run. */
+html[data-chrome] #scrub {
+  flex: 1;
+  min-width: 80px;
+  height: 28px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+html[data-chrome] #scrub::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--yard-500) var(--at, 0%), var(--dusk-700) var(--at, 0%));
+}
+
+html[data-chrome] #scrub::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--dusk-700);
+}
+
+html[data-chrome] #scrub::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--yard-500);
+}
+
+html[data-chrome] #scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink-50);
+}
+
+html[data-chrome] #scrub::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink-50);
+}
+
+html[data-chrome] #clock {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink-50);
+}
+
+html[data-chrome] #event {
+  flex: 0 1 26%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+@media (max-width: 900px) {
+  html[data-chrome] #bar button,
+  html[data-chrome] #views,
+  html[data-chrome] #demo,
+  html[data-chrome] #clock {
+    flex: none;
+  }
+
+  html[data-chrome] #event {
+    display: none;
+  }
+
+  html[data-chrome] .head .lede {
+    display: none;
+  }
+}
+
+/* A phone, or any window a finger works: the bar's buttons are 48px each way
+   and the speeds 8px apart, the design system's phone rule, as the sandbox's
+   bar has it (style.css). The bar is 66px, as the picture's was: 9px above and
+   below a button, which keeps its focus ring clear of the bar's edge. The
+   note, the card and the board follow --bar-h. */
+@media (max-width: 599px), (pointer: coarse) {
+  html[data-chrome] {
+    --bar-h: 66px;
+  }
+
+  html[data-chrome] #bar button {
+    min-height: 48px;
+    min-width: 48px;
+  }
+
+  html[data-chrome] #speeds {
+    gap: 8px;
+  }
+}
+
+/* The picture's own, under the head. A drawing's head is the first thing in
+   its yard, so none of this is a drawing's. --head-h is the head's height,
+   which main.ts reads, as the head wraps on a narrow page. The canvas starts
+   under the head. The star card, the bead's card and the arrivals board open
+   under it too, and end above the note and the bar. */
+html[data-chrome]:not([data-view]) #yard {
+  top: var(--head-h);
+}
+
+html[data-chrome]:not([data-view]) #star {
+  top: calc(var(--head-h) + 10px);
+}
+
+html[data-chrome]:not([data-view]) #card {
+  top: calc(var(--head-h) + 10px);
+  max-height: calc(100% - var(--head-h) - var(--note-h) - 20px);
+}
+
+html[data-chrome]:not([data-view]) body.replay #card {
+  max-height: calc(100% - var(--head-h) - var(--bar-h) - var(--note-h) - 20px);
+}
+
+html[data-chrome]:not([data-view]) #board {
+  top: calc(var(--head-h) + 12px);
+  max-height: calc(100% - var(--head-h) - var(--note-h) - 24px);
+}
+
+html[data-chrome]:not([data-view]) body.replay #board {
+  max-height: calc(100% - var(--head-h) - var(--bar-h) - var(--note-h) - 24px);
+}

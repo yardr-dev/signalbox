@@ -14,6 +14,7 @@ import { rows } from "./board";
 import { begin, canvas, failed, handheld, keep, lighter, Losses, LOST, Refused } from "./canvas";
 import { agreed, ASKING, brief, card, missing, NEEDS_LIVE, NO_ANSWER } from "./card";
 import { listen, report, served } from "./fault";
+import { head } from "./head";
 import { loadKit } from "./kit";
 import { layout, sources } from "./layout";
 import { goodsSeconds } from "./motion";
@@ -27,6 +28,7 @@ import { choose, chosen, system } from "./night";
 import { loadLogo, STATIONS, starCard, themed } from "./theme";
 import { dressPage, PIXEL_RATIO, SLOP, View, type Spot } from "./view";
 import "./style.css";
+import "./chrome.css";
 import type { Card, Detail } from "./card";
 import type { Shed, Slots, Tower } from "./layout";
 import type { State, YardEvent } from "./replay";
@@ -53,16 +55,31 @@ const scrub = document.getElementById("scrub") as HTMLInputElement;
 const clock = document.getElementById("clock")!;
 const current = document.getElementById("event")!;
 
+// The head and the bar are the drawings' too: chrome.css styles what asks for
+// it on the root.
+document.documentElement.dataset.chrome = "";
 let dark = chosen() ?? system.matches;
 // The page's theme, read once from the address with the rest of its query
 // (?board is read where the page opens): what draws is handed this.
 const theme = themed(window.location.search);
 function dressed() {
   dressPage(dark, theme);
+  // The head's and the bar's colours turn with the hour on the root, as the
+  // drawings' do (flat.ts); the picture's own are the palette's.
+  document.documentElement.toggleAttribute("data-day", !dark);
   dusk.setAttribute("aria-pressed", String(dark));
 }
 // Before anything is loaded: the page is the ground's colour from the start.
 dressed();
+
+// The head: what the page is, and the yard in four counts, built as the
+// drawings build theirs (head.ts). The canvas starts under it. A narrow page
+// wraps the head onto more lines, so its height is read and given to
+// chrome.css as --head-h.
+const heading = head("yard", "Every wagon a bead, every platform a stage. A bead that needs you waits on a siding.");
+host.before(heading.root);
+const underHead = () => document.documentElement.style.setProperty("--head-h", `${heading.root.offsetHeight}px`);
+underHead();
 // The star card under the theme: GitHub's mark and a QR code to yardr's
 // repository, fixed in the page's top right corner. Nothing without it.
 {
@@ -401,6 +418,13 @@ async function start() {
     size();
     stale = true;
   });
+  // The canvas is what is left under the head, and the head changes its
+  // height as its lines wrap. A still picture has no frame to draw it again.
+  new ResizeObserver(() => {
+    underHead();
+    size();
+    render();
+  }).observe(heading.root);
 
   // Day and night change the paint where it is: the picture is drawn again,
   // and nothing in it is built anew.
@@ -435,6 +459,7 @@ async function start() {
     const present = (how: Show) => {
       stock.show(plan(player.state, player.clock), how);
       aged = player.clock;
+      heading.tell(yard, beadsNow());
       retell();
       if (!board.hidden) paintBoard();
     };
@@ -455,6 +480,8 @@ async function start() {
       scrub.max = String(player.to - player.from);
       for (const b of speeds.querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === player.speed));
       scrub.value = String(player.clock - player.from);
+      // The rail is orange as far as the clock has run (chrome.css).
+      scrub.style.setProperty("--at", `${((player.clock - player.from) / Math.max(player.to - player.from, 1)) * 100}%`);
       clock.textContent = time.format(player.clock);
       current.textContent = player.shown ? line(player.shown) : "";
     };
@@ -688,6 +715,7 @@ async function start() {
   // Now that the bar and the note are on the page.
   fit();
   render();
+  heading.tell(yard, beadsNow());
   // Open over the yard from the address, for a screenshot: ?board.
   if (new URLSearchParams(window.location.search).has("board")) showBoard();
   // For whoever drives the page from outside (a screenshot, a test).
