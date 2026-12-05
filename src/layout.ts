@@ -23,7 +23,7 @@
 // the depots: signal boxes and coaling towers, the telegraph wire, the lines
 // to peers.
 
-import { PIECE, through } from "./pieces.ts";
+import { bays, GRID, half, PIECE, through } from "./pieces.ts";
 import type { Allowance, Bead, Fault, Flow, Group, Yard } from "./yard";
 
 export interface Point {
@@ -42,6 +42,9 @@ export const PLATFORM_WIDTH = 1.4;
 // A platform's standing room: three wagons, the first at the front (right).
 export const SLOTS = 3;
 export const SLOT_PITCH = 2.95;
+// A stage that works more than one bead at once has a bay for each, so many at
+// the most: a count says how many more it could work.
+export const BAYS = 4;
 
 // Across a track, from its centre line. The far side (negative) is the
 // siding's; the near side the platform's and the sheds'.
@@ -150,6 +153,11 @@ export interface Track {
   // the track. Its left end is then the first piece's, and its length runs to
   // the last piece's right end. What runs on it still goes as it did.
   path?: Point[];
+  // A placed track only, and only where a platform has bays: the polylines of
+  // its platforms' bays, but for the rail's own, in the order of the track
+  // (pieces.ts bays). Each leaves the path by a turnout and rejoins it by
+  // another.
+  bays?: Point[][];
 }
 
 export interface Platform {
@@ -161,6 +169,14 @@ export interface Platform {
   at: Point;
   // Where a wagon in slot 0 stands; slot s is s * SLOT_PITCH to the left.
   front: Point;
+  // On a placed track: where its piece begins and ends on the rail, its entry
+  // and its exit (pieces.ts), as far from its middle as half(bays) says.
+  piece?: [Point, Point];
+  // Where a wagon being worked stands in each of its bays, the first being
+  // `front`, the rail's own. Only a platform that has bays (a stage that works
+  // more than one bead at once, on a placed track): each is the front's x, a
+  // step of the grid further from the platform's slab than the one before.
+  bays?: Point[];
   // Off the main line: only a person moves a bead on from here.
   siding: boolean;
   terminal: boolean;
@@ -347,7 +363,7 @@ export interface Count {
   platform: string;
   at: Point;
   more: number;
-  of: "beads" | "wagons" | "trains";
+  of: "beads" | "wagons" | "trains" | "bays";
 }
 
 export interface SignalBox {
@@ -679,26 +695,42 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         stages = Math.max(stages, platform(stage.stage) + 1);
         if (!isSiding(flow, k)) last = Math.max(last, platform(stage.stage));
       });
+      // The group whose crew works a stage, where its platform has bays: only
+      // on a placed track, and only the stage's own group, as the stage names it,
+      // so a group that a route sends beads to and no stage names has a shed and
+      // no more. A group of people or of scripts has none.
+      const workers = (stage: string): Group | undefined => {
+        const group = groups.get(flow.stages.find((s) => s.stage === stage)?.group ?? "");
+        return placing && group !== undefined && ["hut", "office"].includes(shedKind(group)) ? group : undefined;
+      };
+      // How many bays a platform has: one for each unit of its group's limit, up
+      // to BAYS, and at least the rail it stands on.
+      const bayCount = (stage: string): number => Math.max(1, Math.min(BAYS, workers(stage)?.limit ?? 1));
       // A placed track begins at its first piece's left end and ends at its
       // last piece's right end, and its path runs between, past the headshunt.
-      const middles = placing ? travelOrder(flow).map(spot) : [];
+      // A piece reaches as far either side of its middle as its bays make it.
+      const order = placing ? travelOrder(flow) : [];
+      const middles = order.map(spot);
+      const halves = order.map((stage) => half(bayCount(stage)));
       const first = middles[0];
       const end = middles.at(-1);
-      const start: Point = first ? { x: first.x - PIECE, z: first.z } : { x: -STAGE_PITCH / 2, z };
-      const path = placing ? through(middles, HEADSHUNT) : undefined;
+      const start: Point = first ? { x: first.x - halves[0]!, z: first.z } : { x: -STAGE_PITCH / 2, z };
+      const path = placing ? through(middles, HEADSHUNT, halves) : undefined;
       for (const p of path ?? []) {
         farX = Math.max(farX, p.x);
         farZ = Math.max(farZ, p.z);
       }
+      const lanes = order.flatMap((stage, i) => bays(middles[i]!, bayCount(stage)));
       out.tracks.push({
         key: id,
         depot: depot.name,
         flow: flow.name,
         ...(flow.type !== undefined ? { type: flow.type } : {}),
         at: start,
-        length: end ? end.x + PIECE - start.x : (last + 1) * STAGE_PITCH,
+        length: end ? end.x + halves.at(-1)! - start.x : (last + 1) * STAGE_PITCH,
         park: { x: start.x + PARK_X, z: start.z },
         ...(path !== undefined ? { path } : {}),
+        ...(lanes.length > 0 ? { bays: lanes } : {}),
       });
 
       flow.stages.forEach((stage, k) => {
@@ -708,6 +740,12 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         const rail = line + (siding ? SIDING_Z : 0);
         const front = { x: x + SLOT_PITCH, z: rail };
         const platformZ = line + (siding ? SIDING_PLATFORM_Z : PLATFORM_Z);
+        // Its bays, the rail it stands on the first: where a wagon being worked
+        // stands in each, at the front's x. Each is a step of the grid further
+        // from the slab than the one before.
+        const wide = bayCount(stage.stage);
+        const fronts = Array.from({ length: wide }, (_, i): Point => ({ x: front.x, z: rail - i * GRID }));
+        const piece: [Point, Point] = [{ x: x - half(wide), z: rail }, { x: x + half(wide), z: rail }];
         out.platforms.push({
           key,
           depot: depot.name,
@@ -715,6 +753,8 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
           stage: stage.stage,
           at: { x, z: platformZ },
           front,
+          ...(placing ? { piece } : {}),
+          ...(wide > 1 ? { bays: fronts } : {}),
           siding,
           terminal: stage.terminal === true,
           signal: stage.stage === "review",
@@ -733,7 +773,9 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
 
         // What stands at the platform: the first train with its wagons, or
         // three beads, a session at work ahead of one that only stands. A
-        // count says what is not drawn.
+        // count says what is not drawn. With bays the first beads stand one at
+        // the front of each, and behind the first of them, on the rail, the next
+        // two, where slots 1 and 2 are: a platform with one bay is as it ever was.
         const loose = standing.filter((b) => !coupled(b));
         const trains = loose.filter((b) => b.type === "train");
         const slot = (s: number): Point => ({ x: front.x - s * SLOT_PITCH, z: rail });
@@ -778,12 +820,18 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
             out.counts.push({ key: `${key}#beads`, platform: key, at: count, more: rest, of: "beads" });
           }
         } else {
-          forSlots(loose).slice(0, SLOTS).forEach((b, s) => {
-            stand({ key: b.id, bead: b, kind: "wagon", platform: key, at: slot(s) });
+          const shown = wide + SLOTS - 1;
+          forSlots(loose).slice(0, shown).forEach((b, s) => {
+            stand({ key: b.id, bead: b, kind: "wagon", platform: key, at: s < wide ? fronts[s]! : slot(s - wide + 1) });
           });
-          if (loose.length > SLOTS) {
-            out.counts.push({ key: `${key}#beads`, platform: key, at: count, more: loose.length - SLOTS, of: "beads" });
+          if (loose.length > shown) {
+            out.counts.push({ key: `${key}#beads`, platform: key, at: count, more: loose.length - shown, of: "beads" });
           }
+        }
+        // The bays a group could use that are not drawn, at the left end of the last.
+        const more = (workers(stage.stage)?.limit ?? 0) - BAYS;
+        if (more > 0) {
+          out.counts.push({ key: `${key}#bays`, platform: key, at: { x: x - PIECE, z: fronts.at(-1)!.z }, more, of: "bays" });
         }
 
         // On the slab's left end, where the count is; the signal has the right.

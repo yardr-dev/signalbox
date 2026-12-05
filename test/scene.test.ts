@@ -13,7 +13,7 @@ import { accents, building, dress, engine, fault as tint, hat, iron, lamp, liver
 import { BACKLOG, COUPLING } from "../src/shunt";
 import { awaits, delivery, describe as tip, draw, fuelled, gateLamp, Grid, GRID_Y, house, Rails, refuel, release, resets, sign, SLEEPER_SPACING, SLEEPER_THICK, Stock, titled, waited, wrong } from "../src/scene";
 import { SNOW, SNOWFLAKE } from "../src/theme";
-import { stretches } from "../src/pieces";
+import { bayed, bays, stretches } from "../src/pieces";
 import type { Bead, Edge, Provider, Quota, Yard } from "../src/yard";
 
 // A picture as a page has it once it is read: its size and its pixels, four
@@ -1299,6 +1299,57 @@ describe("the rails of a track", () => {
     const path = stretches(l.tracks[0]!.path!);
     for (const sleeper of tiles(l).filter((p) => p.sleeper)) expect(near(sleeper, path)).toBeLessThan(0.01);
   });
+
+  // A placed track with a platform of three bays: stage two works its beads with a group of hands, 48 on from the first, level.
+  const crewed = (limit: number): Yard => ({
+    ...pier,
+    groups: [{ name: "pier-hands", runner: "herdr", limit }],
+    flows: [{ depot: "pier", flows: [{ name: "default", stages: [{ stage: "one", next: ["two"] }, { stage: "two", group: "pier-hands", next: ["three"] }, { stage: "three", terminal: true }] }] }],
+    routes: [{ stage: "two", depot: "pier", group: "pier-hands", priority: 10 }],
+  });
+  const row = { "pier/default/one": { x: 0, z: 12 }, "pier/default/two": { x: 48, z: 12 }, "pier/default/three": { x: 96, z: 12 } };
+
+  test("a platform's bays are laid as a siding's points are: a straight of tiles along x, a turnout swept either side of it, and sleepers along all of it", () => {
+    const l = layout(crewed(3), {}, undefined, {}, [], row);
+    expect(l.tracks[0]!.bays).toHaveLength(2);
+    const laid = tiles(l);
+    const tilesOf = (on: (p: Tile) => boolean) => laid.filter((p) => !p.sleeper && on(p));
+    // Each bay's straight is the piece's length, 12, as tiles at its rail, from 42 to 54: a step of the grid further out for each bay.
+    for (const bay of [1, 2]) {
+      const z = 12 - 1.5 * bay;
+      const straight = tilesOf((p) => Math.abs(p.z - z) < 1e-4);
+      expect(straight.map((p) => Math.round(p.x * 100) / 100).sort((a, b) => a - b), `bay ${bay}`).toEqual(Array.from({ length: 12 }, (_, i) => 42.5 + i));
+      for (const p of straight) expect(Math.abs(p.yaw)).toBeLessThan(1e-6);
+    }
+    // The rail the platform stands on is the track's: one straight, as it was, from the headshunt to the last piece.
+    expect(tilesOf((p) => Math.abs(p.z - 12) < 1e-4)).toHaveLength(102 - -12);
+    expect(tilesOf(() => true)).toHaveLength(102 - -12 + 2 * 12);
+    // Two turnouts to each bay, two rails to each, swept along the S: all of them within the bay's own reach of the rail.
+    const swept = spans(l).filter((r) => r.wears === paint("slate") && r.max.y < 1 && r.max.x - r.min.x > 2);
+    expect(swept).toHaveLength(8);
+    for (const r of swept) {
+      expect(r.min.x).toBeGreaterThan(36 - 0.31);
+      expect(r.max.x).toBeLessThan(60 + 0.31);
+      // A half gauge to either side of the S, and the rail's own width past that.
+      expect(r.max.z).toBeLessThan(12 + 0.36);
+      expect(r.min.z).toBeGreaterThan(12 - 3 - 0.36);
+    }
+    // Sleepers along every stretch of every bay, as along the rail, and no quiet rail: a placed track has no return line.
+    const every = [...stretches(l.tracks[0]!.path!), ...l.tracks[0]!.bays!.flatMap((bay) => stretches(bay))];
+    expect(laid.filter((p) => p.sleeper)).toHaveLength(every.reduce((n, s) => n + Math.max(1, Math.round(measure(s.way) / SLEEPER_SPACING)), 0));
+    expect(laid.some((p) => p.mats.includes(paint("quietTrack")) || p.mats.includes(paint("quietRail")))).toBe(false);
+    expect(spans(l).some((r) => r.wears === paint("quietRail"))).toBe(false);
+  });
+
+  test("a platform of one bay, and a stage that nobody works, have none to lay: the track is as it was", () => {
+    const one = layout(crewed(1), {}, undefined, {}, [], row);
+    const plain = layout({ ...crewed(3), groups: [] }, {}, undefined, {}, [], row);
+    for (const l of [one, plain]) {
+      expect(l.tracks[0]!.bays).toBeUndefined();
+      expect(tiles(l).filter((p) => !p.sleeper && Math.abs(p.z - 12) > 1e-4)).toEqual([]);
+      expect(spans(l).filter((r) => r.wears === paint("slate") && r.max.y < 1 && r.max.x - r.min.x > 2)).toHaveLength(0);
+    }
+  });
 });
 
 describe("a curve's swept rails and sleepers", () => {
@@ -2314,6 +2365,70 @@ describe("the stock of a placed track", () => {
     expect(Math.max(...seen.map((s) => s.engine.x))).toBeGreaterThan(end.x + RUN_OUT);
     expect(stock.root.children).not.toContain(w);
     expect(engine.position).toMatchObject(from.tracks[0]!.park!);
+  });
+
+  describe("with bays", () => {
+    // Stage two works its beads with a group of hands, three at once: bay 0 is the rail, and the beads that come stand at the fronts of the bays in the order of their ages.
+    const crew = (limit: number): Yard => ({
+      ...pier,
+      groups: [{ name: "pier-hands", runner: "herdr", limit }],
+      flows: [{ depot: "pier", flows: [{ name: "default", stages: [{ stage: "one", next: ["two"] }, { stage: "two", group: "pier-hands", next: ["three"] }, { stage: "three", terminal: true }] }] }],
+      routes: [{ stage: "two", depot: "pier", group: "pier-hands", priority: 10 }],
+    });
+    const row = { "pier/default/one": { x: 0, z: 12 }, "pier/default/two": { x: 48, z: 12 }, "pier/default/three": { x: 96, z: 12 } };
+    const [first, second] = [bead("a", "two"), bead("b", "two")];
+    const there = (limit: number, ...beads: Bead[]) => layout({ ...crew(limit), beads }, {}, undefined, {}, [], row);
+    const label = (stock: Stock) => {
+      const found: string[] = [];
+      stock.root.traverse((o) => {
+        const el = (o as unknown as { element?: { textContent: string; className: string } }).element;
+        if (el?.className === "label count") found.push(el.textContent);
+      });
+      return found;
+    };
+
+    test("a bead that comes to the platform runs from the rail over a bay's turnout to its front, on the track's path with that bay in place of the piece, and stands where the layout has it", () => {
+      const [was, now] = [there(3, first, bead("b", "one")), there(3, first, second)];
+      const stand = stands(now, "b");
+      expect(stand).toEqual({ x: 48 + 2.95, z: 12 - 1.5 });
+      // The bay's path, and the rail's: the wagon takes the one from the platform before to the front, the shunter, if it goes home, the other.
+      const bay = bayed(now.tracks[0]!.path!, now.platforms.find((p) => p.stage === "two")!.piece!, bays({ x: 48, z: 12 }, 3)[0]!);
+      const stock = new Stock(was, kit);
+      stock.show(now, { tween: true });
+      const seen = run(stock, () => ({ wagon: pose(wagon(stock, "b")), engine: pose(shunter(stock)), still: pose(wagon(stock, "a")) }));
+      expect(seen.length).toBeGreaterThan(30);
+      for (const s of seen) {
+        expect(off(s.wagon, bay), `wagon at ${JSON.stringify(s.wagon)}`).toBeLessThan(0.01);
+        expect(Math.min(off(s.engine, bay), off(s.engine, now.tracks[0]!.path!)), `shunter at ${JSON.stringify(s.engine)}`).toBeLessThan(0.01);
+        // The wagon that stood at the rail's front stays where it stands.
+        expect(s.still).toMatchObject({ x: 48 + 2.95, z: 12 });
+      }
+      // It left the rail for the bay: on the bay at its end, not at its start, and its way took it off the rail.
+      expect(Math.max(...seen.map((s) => 12 - s.wagon.z))).toBeCloseTo(1.5, 1);
+      expect(wagon(stock, "b").position).toMatchObject(stand);
+      expect(wagon(stock, "b").rotation.y).toBe(0);
+      expect(shunter(stock).position).toMatchObject(now.tracks[0]!.park!);
+    });
+
+    test("a bead of a bay that moves on goes out over the turnout that rejoins the rail, and the bays of the platform stay laid as they were", () => {
+      const [was, now] = [there(3, first, second), there(3, first, bead("b", "three"))];
+      const bay = bayed(was.tracks[0]!.path!, was.platforms.find((p) => p.stage === "two")!.piece!, bays({ x: 48, z: 12 }, 3)[0]!);
+      const stock = new Stock(was, kit);
+      stock.show(now, { tween: true });
+      const seen = run(stock, () => pose(wagon(stock, "b")));
+      expect(seen.length).toBeGreaterThan(30);
+      for (const s of seen) expect(off(s, bay), JSON.stringify(s)).toBeLessThan(0.01);
+      // It ended on the rail again, at the next platform's front.
+      expect(wagon(stock, "b").position).toMatchObject(stands(now, "b"));
+      expect(Math.max(...seen.map((s) => 12 - s.z))).toBeCloseTo(1.5, 1);
+    });
+
+    test("a stage that could work more bays than are drawn says so: +2 bays for six at once", () => {
+      for (const [limit, said] of [[6, ["+2 bays"]], [5, ["+1 bays"]], [4, []], [2, []]] as const) {
+        const stock = new Stock(there(limit, first, second), kit);
+        expect(label(stock).filter((text) => text.endsWith("bays")), `limit ${limit}`).toEqual(said);
+      }
+    });
   });
 
   test("a track laid another way starts again: its shunter is at its new park, and a bead stands where the new layout has it", () => {

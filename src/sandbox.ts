@@ -8,8 +8,10 @@
 // take it off: the same edit and the same replay. The card also sends wagons
 // back: it gives the stage an outcome that goes to an earlier stage, which a
 // third of the wagons that reach the stage take, and takes off those the stage
-// has. The yard is made up and nothing is saved: the description is held in the
-// page, and a reload gives the bare track again. What a visitor can take away is
+// has. An agent stage's card sets how many beads it works at once, which its
+// platform shows as a bay for each (src/pieces.ts), up to four. The yard is
+// made up and nothing is saved: the description is held in the page, and a
+// reload gives the bare track again. What a visitor can take away is
 // the track: from the first stage added, the bar has a button that saves it as a
 // yardr line (src/line.ts) in a tar file (src/tar.ts), and shows the three lines
 // that unpack it, check it and install it, with a link beside the button to get
@@ -23,9 +25,9 @@ import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { begin, failed, handheld, lighter } from "./canvas";
 import { pageAlias, play, START, type Description } from "./demo";
-import { added, addLink, addStage, between, earlier, gaps, linksOf, middleOf, placeAt, placeNear, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, type Gap, type Kind, type Link, type Mark } from "./edit";
+import { added, addLink, addStage, between, earlier, gaps, limitOf, linksOf, middleOf, placeAt, placeNear, platformAt, pressed, Refusal, removeLink, removeStage, renameStage, row, setLimit, type Gap, type Kind, type Link, type Mark } from "./edit";
 import { loadKit } from "./kit";
-import { layout, nameAt, SHED_Z, type Platform, type Point } from "./layout";
+import { layout, nameAt, SHED_Z, type Platform, type Point, type Track } from "./layout";
 import { lineOf } from "./line";
 import { palette } from "./palette";
 import { snap } from "./pieces";
@@ -69,6 +71,11 @@ const to = document.getElementById("add-to") as HTMLSelectElement;
 const outcome = document.getElementById("add-outcome") as HTMLInputElement;
 const outcomeHelp = document.getElementById("add-outcome-help")!;
 const give = document.getElementById("add-link")!;
+// An agent stage's card also has how many beads it works at once, and Set.
+const limits = document.getElementById("add-limit")!;
+const atOnce = document.getElementById("add-at-once") as HTMLInputElement;
+const atOnceHelp = document.getElementById("add-at-once-help")!;
+const set = document.getElementById("add-set")!;
 
 // Day or night as the reader's system says: the page has no switch.
 const system = window.matchMedia("(prefers-color-scheme: dark)");
@@ -122,9 +129,11 @@ interface Grab {
 
 // What an edit does to the spots the visitor put platforms at, by platform key:
 // a stage renamed keeps its spot under its new name (the key the edit names),
-// one taken off leaves it, and one added between two takes the first spot the
-// pieces can serve near them.
-type Placing = { renamed: string } | { removed: string } | { added: [after: string, before: string] };
+// one taken off leaves it, one added between two takes the first spot the
+// pieces can serve near them, and one that works another number of beads at
+// once, whose piece is as long as its bays make it, keeps its spot where the
+// pieces can still serve it and else takes the first they can near it.
+type Placing = { renamed: string } | { removed: string } | { added: [after: string, before: string] } | { limited: true };
 
 // The gap's name, to tell whether two are the same one.
 const gapKey = (g: Gap) => `${g.depot}/${g.flow}/${g.after}/${g.before}`;
@@ -164,14 +173,26 @@ async function start() {
   const kit = await loadKit(base, undefined);
   // The yard as the visitor has made it so far, and the day played from it.
   let description: Description = START;
-  // Where the visitor put platforms, by platform key: the rail's middle, on
-  // the grid (src/pieces.ts). It is empty until the first platform is dragged,
-  // and the track lays itself from the pieces through what is in it. A spot
-  // means nothing to the yard: it is the page's, and a reload gives the bare
-  // track again.
+  // Where platforms stand, by platform key: the rail's middle, on the grid
+  // (src/pieces.ts). The track lays itself from the pieces through what is in
+  // it, and a stage that works several beads at once has its bays on it, so
+  // every platform of a main line is put from the page's start. A spot means
+  // nothing to the yard: it is the page's, and a reload gives the bare track
+  // again.
   let placed: Record<string, Point> = {};
   let { yard, log, layout: slots, quota } = play(description, pageAlias);
-  const plan = (at: Pick<Yard, "beads" | "edges"> & Partial<Pick<State, "works">>, now?: number) => layout({ ...yard, beads: at.beads, edges: at.edges ?? [] }, slots, now, at.works ?? {}, [], placed);
+  const lay = (at: Pick<Yard, "beads" | "edges"> & Partial<Pick<State, "works">>, now: number | undefined, put: Record<string, Point>) => layout({ ...yard, beads: at.beads, edges: at.edges ?? [] }, slots, now, at.works ?? {}, [], put);
+  const plan = (at: Pick<Yard, "beads" | "edges"> & Partial<Pick<State, "works">>, now?: number) => lay(at, now, placed);
+  // The platforms in a row (src/edit.ts), as the track is until the visitor
+  // moves a platform by hand: the first where its slot has it, on the grid (the
+  // rows are a little off it, all by the same), and the others after it, each
+  // piece as long as its bays make it, which the layout of the slots says. So
+  // what the visitor adds or sets lengthens the row and moves no platform off it.
+  const rowed = (): Record<string, Point> => {
+    const bare = lay(yard, undefined, {}).platforms.filter((p) => !p.siding);
+    return row(lay(yard, undefined, Object.fromEntries(bare.map((p) => [p.key, snap(middleOf(p))]))));
+  };
+  placed = rowed();
   // The yard as it stands, whatever the time: where its platforms are.
   let stands = plan(yard);
   let picture = draw(stands, kit);
@@ -226,11 +247,13 @@ async function start() {
   // and the wire runs over it: the whole picture, as the main page fits it,
   // would show the one track small, and a finger on a phone needs it large. So
   // the view holds the picture's width, towers and all, and only the depth of
-  // the tracks: from the top of their board to a building's depth below them.
+  // the tracks: from the top of their board to a building's depth below the
+  // lowest rail, which a placed track's path may reach far down.
+  const lowest = (t: Track) => t.path?.reduce((far, p) => Math.max(far, p.z), t.at.z) ?? t.at.z;
   const focus = () => {
     const box = picture.bounds.clone();
     box.min.z = Math.min(...stands.boards.map((b) => b.at.z));
-    box.max.z = Math.max(...stands.tracks.map((t) => t.at.z)) + SHED_Z + 4;
+    box.max.z = Math.max(...stands.tracks.map(lowest)) + SHED_Z + 4;
     return box;
   };
   // on is the platform just added: the view holds it where the whole track
@@ -332,6 +355,7 @@ async function start() {
   };
   const refused = refusing(help, named);
   const refusedOutcome = refusing(outcomeHelp, outcome);
+  const refusedLimit = refusing(atOnceHelp, atOnce);
   // Where the form is. On a narrow window it is a sheet along the bottom edge,
   // above the bar, and above whatever the on-screen keyboard covers: the part
   // of the window's bottom the visual viewport ends short of, which the style
@@ -390,6 +414,15 @@ async function start() {
       }),
     );
   };
+  // What an agent stage's card says of how many beads it works at once: the
+  // number it has now in the field, between the name and the ways back. A stage
+  // of people or of a script has none to set, and its card no field for it.
+  const offerLimit = ({ depot, flow, stage }: Platform) => {
+    const limit = limitOf(description, { depot, flow, stage });
+    limits.hidden = limit === undefined;
+    atOnce.value = limit === undefined ? "" : String(limit);
+    refusedLimit();
+  };
   const open = (target: Target, at: Spot) => {
     // Only a stage to add takes the name at once. A card is as often for
     // Remove, and a phone would raise its keyboard for nothing.
@@ -406,10 +439,12 @@ async function start() {
       title.textContent = "Add a stage";
       where.textContent = `Between ${target.gap.after} and ${target.gap.before}`;
       named.value = "";
+      limits.hidden = true;
     } else {
       title.textContent = "Change a stage";
       named.value = target.platform.stage;
       offer(target.platform);
+      offerLimit(target.platform);
     }
     where.hidden = kinds.hidden = card;
     links.hidden = remove.hidden = !card;
@@ -436,9 +471,9 @@ async function start() {
     const on = at && platformAt(stands, { x: at.x, z: at.z });
     return at && on && !on.siding ? { id: e.pointerId, key: on.key, x: e.clientX, y: e.clientY, at } : undefined;
   };
-  // Whether the visitor has put a platform anywhere: the track is then laid
-  // through what was put, and the view is theirs.
-  const arranged = () => Object.keys(placed).length > 0;
+  // Whether the visitor has moved a platform by hand: the track is then theirs
+  // and the view too, and an edit leaves both as they are.
+  let dragged = false;
   // The yard drawn again after a platform was put somewhere else, and the day
   // as it stands at the same clock: the stock stands where the new picture has
   // it, and the replay goes on from where it was.
@@ -455,13 +490,6 @@ async function start() {
   const drag = (e: PointerEvent, g: Grab) => {
     if (g.from === undefined) {
       if (Math.hypot(e.clientX - g.x, e.clientY - g.y) <= (e.pointerType === "mouse" ? SLOP : TOUCH_SLOP)) return;
-      // The first drag puts every platform of a main line where it stands, on
-      // the grid: the rows are a little off it, all by the same, and moving one
-      // platform leaves the others where they are.
-      if (!arranged()) {
-        for (const p of stands.platforms) if (!p.siding) placed[p.key] = snap(middleOf(p));
-        moved();
-      }
       g.from = placed[g.key] ?? middleOf(stands.platforms.find((p) => p.key === g.key)!);
       // The pointer moves the platform now, and neither the picture nor the
       // card; and its release is no tap.
@@ -478,6 +506,7 @@ async function start() {
     const spot = placeAt(stands, g.key, want);
     if (spot === undefined) return;
     placed[g.key] = spot;
+    dragged = true;
     moved();
   };
   // The drag is over, or was cancelled: the platform stays at the last spot it
@@ -536,6 +565,7 @@ async function start() {
   cancel.addEventListener("click", shut);
   named.addEventListener("input", () => refused());
   outcome.addEventListener("input", () => refusedOutcome());
+  atOnce.addEventListener("input", () => refusedLimit());
 
   // The bar: what the replay shows of the day. The towers are of now, and the
   // picture is of another time: it says so, as the main page's replay does.
@@ -636,25 +666,39 @@ async function start() {
   // or shorter by a platform, or a platform has another name, so it is fitted
   // to the window again, as at the start, and the platform the change is at is
   // in view, on a phone too: the key of one of the new track. Once the visitor
-  // has put a platform somewhere the view stays as it is, and holds the
-  // platform the change is at only where the whole track would be too small to
-  // read. A platform keeps its spot through the edit, as `placing` says.
+  // has moved a platform the view stays as it is, and holds the platform the
+  // change is at only where the whole track would be too small to read, and a
+  // platform keeps its spot through the edit, as `placing` says; until then the
+  // track is a row (rowed), laid anew.
   const change = (next: Description, at: string, placing?: Placing) => {
     description = next;
     ({ yard, log, layout: slots, quota } = play(description, pageAlias));
-    if (placing && "renamed" in placing && Object.hasOwn(placed, placing.renamed)) {
-      placed[at] = placed[placing.renamed]!;
-      delete placed[placing.renamed];
-    }
-    if (placing && "removed" in placing) delete placed[placing.removed];
-    if (placing && "added" in placing && arranged()) {
-      // The stage stands in its slot until it has a spot, and its neighbours
-      // are where the visitor put them: it takes the first spot the pieces can
-      // serve near the middle between them, and its slot if there is none.
-      const l = plan(yard);
-      const [a, b] = placing.added.map((key) => l.platforms.find((p) => p.key === key)).map((p) => p && middleOf(p));
-      const spot = a && b && placeNear(l, at, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
-      if (spot) placed[at] = spot;
+    if (!dragged) {
+      // Nothing has been moved by hand: the track is a row still, which the
+      // edit has made a platform longer or shorter or named another way.
+      placed = rowed();
+    } else {
+      if (placing && "renamed" in placing && Object.hasOwn(placed, placing.renamed)) {
+        placed[at] = placed[placing.renamed]!;
+        delete placed[placing.renamed];
+      }
+      if (placing && "removed" in placing) delete placed[placing.removed];
+      if (placing && "added" in placing) {
+        // The stage stands in its slot until it has a spot, and its neighbours
+        // are where the visitor put them: it takes the first spot the pieces can
+        // serve near the middle between them, and its slot if there is none.
+        const l = plan(yard);
+        const [a, b] = placing.added.map((key) => l.platforms.find((p) => p.key === key)).map((p) => p && middleOf(p));
+        const spot = a && b && placeNear(l, at, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
+        if (spot) placed[at] = spot;
+      }
+      if (placing && "limited" in placing && Object.hasOwn(placed, at)) {
+        // Its piece is as long as its bays make it, and may no longer fit between
+        // its neighbours or clear of the slabs: the spot it has if the pieces
+        // still serve it there, else the first they serve near it.
+        const spot = placeNear(plan(yard), at, placed[at]!);
+        if (spot) placed[at] = spot;
+      }
     }
     redraw();
     // After the redraw, which counts the stages the note says what to do with.
@@ -665,7 +709,7 @@ async function start() {
     player.speed = speed;
     player.playing = true;
     seek(player.from);
-    fit(stands.platforms.find((p) => p.key === at)?.at, arranged());
+    fit(stands.platforms.find((p) => p.key === at)?.at, dragged);
   };
   // An edit the visitor asked for, made and shown; or why the yard does not take
   // it, said in the form, which stays open. The edit says where the change is
@@ -721,6 +765,23 @@ async function start() {
     if (e.key !== "Enter") return;
     e.preventDefault();
     send();
+  });
+  // Set, on an agent stage's card: the stage is the one on the card, and how
+  // many beads it works at once the number in the field. The number it has is no
+  // change: nothing to play again. Enter in the field is this Set, not the
+  // form's Rename.
+  const setAtOnce = () => {
+    if (chosen === undefined || "gap" in chosen) return;
+    const { depot, flow, stage, key } = chosen.platform;
+    const limit = Number(atOnce.value);
+    if (limit === limitOf(description, { depot, flow, stage })) return shut();
+    attempt(() => [setLimit(description, { depot, flow, stage, limit }), key, { limited: true }], refusedLimit, atOnce);
+  };
+  set.addEventListener("click", setAtOnce);
+  atOnce.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    setAtOnce();
   });
 
   // The frames: the replay's clock, what is on its way, and the picture when

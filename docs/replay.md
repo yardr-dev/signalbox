@@ -34,11 +34,15 @@ wagon if one waits. The shunter is always before the wagon the way they go.
 It is on the main line where that is free and on the return line beside
 it where a wagon stands or the rail ends, and where the way turns back
 (out of a siding and on up the line) it runs round the wagon. It is never turned
-round, and it is never drawn on a wagon. On a placed track (the sandbox's, once
-a stage is put somewhere else) there is one rail, its path: the shunter and its
+round, and it is never drawn on a wagon. On a placed track (the sandbox's) there
+is one rail, its path: the shunter and its
 wagons run along it, round its loops and turns, turned with the rail, and with
 no return line to run round on the shunter goes through what stands on the line
-in its way. A job is about three seconds at 1x, a second at 10x and more. A
+in its way. A platform that works several beads at once has bays, a rail each
+for a wagon being worked, and a wagon in one has the path with that bay in the
+place of the platform's piece: the way to a bay from the rail runs back to where
+the two part, the platform's entry, and on along the bay, and the shunter is a
+coupling ahead of its wagon by length along the bay as along the rail. A job is about three seconds at 1x, a second at 10x and more. A
 shunter takes three jobs in order. With more than three before it, and on a
 scrub, the wagons stand at once where the state has them and the shunter is
 parked. A train moves as one job, its wagons coupled. Wagons behind the one

@@ -74,8 +74,8 @@
   `chance(id + stage)` under a third go back once: their step at the stage
   names the outcome and `to` as the way on, and the steps from `to` up to the
   stage again follow it with the minutes halved, odd ones up, before the rest
-  of the plan. The wagon's run back on the return line is the picture, and
-  nothing else is drawn. A bead goes back at most once at a stage, so a second
+  of the plan. The wagon's run back (on the return line, on a track in a row)
+  is the picture, and nothing else is drawn. A bead goes back at most once at a stage, so a second
   outcome of a stage takes beads that the outcome's name picks from those the
   first did not take. It refuses the track's two ends and a stage that came
   with the yard, a `to` that does not stand before the stage on the main line,
@@ -85,9 +85,14 @@
   of one link give the description back to the byte. `removeStage` takes a
   stage's links first, its own and those that go to it, and `renameStage`
   renames them: a stage keeps its own, and a way back to it goes to its new
-  name. `earlier` and
-  `linksOf` are what the card asks: the stages a stage can send wagons back to,
-  and the ways back it has. `between` says
+  name. `setLimit` sets how many beads an agent stage works at once, from 1
+  to 8: its group's limit, which the day plays by (no more sessions of the
+  group at once) and a placed track's platform shows as bays. It changes only
+  an agent stage that `addStage` put on a track, and refuses the others, a
+  stage of people or of a script, which keeps the two it was given, and a
+  number that is not a whole one from 1 to 8. `earlier`, `linksOf` and
+  `limitOf` are what the card asks: the stages a stage can send wagons back
+  to, the ways back it has, and the limit of an agent stage. `between` says
   which two platforms of a track a place on the ground is between, from the
   layout's platform positions: near the track's centre line, between the
   middles of the two, a siding left out. On a placed track (`Track.path`)
@@ -101,14 +106,18 @@
   plus or a platform's: a square of 48 CSS px round the mark, whatever the
   zoom, and the nearer middle where two squares meet. `placeAt` says whether
   a platform can stand with its rail's middle at a spot, for the platform a
-  visitor drags: no other platform's slab within a unit of its own, the
-  pieces can join it to the platform before it and the one after, and its
-  piece, those joins and, for the first platform, its headshunt stay on its
-  board, in from its left edge and below its head, for a board grows right
-  and down only. A join may cross another track or pass under a platform.
+  visitor drags: no other platform's slab within a unit of its own, and none
+  over its bays or its slab over another's, the pieces can join it to the
+  platform before it and the one after, and its piece, which is as long as
+  its bays make it, its bays, those joins and, for the first platform, its
+  headshunt stay on its board, in from its left edge and below its head, for
+  a board grows right and down only. A join may cross another track or pass under a platform.
   `placeNear` looks outward from a spot, in rings of one step of the grid up
   to 40, for the first spot `placeAt` accepts: where a stage added to a
-  placed track stands. `middleOf` is a platform's rail middle.
+  placed track stands. `row` puts the platforms of every track level in a row,
+  each piece beginning where the one before it ends, as long as its bays make
+  it: the spots a page gives `layout` as `placed` until its visitor moves a
+  platform by hand. `middleOf` is a platform's rail middle.
 - `src/line.ts`, pure, makes the track a visitor built into a yardr line, as
   `yardr docs lines` describes one. `lineOf(description)` reads the
   description's one depot and its flow `default`, and returns a map of paths to
@@ -179,7 +188,14 @@
   remembered; when the stages or the transitions change, they are seated
   again and the track closes up. The mapping from yard to railway is
   decided here, down to where a platform's name stands (`nameAt`), which the
-  scene draws it at and the sandbox page finds a press on it by.
+  scene draws it at and the sandbox page finds a press on it by. On a placed
+  track a platform says where its piece begins and ends (`piece`), and a stage
+  that a crew works, whose group the stage names, has a bay for each unit of
+  the group's limit, up to four (`Platform.bays`, the front of each, where a
+  wagon being worked stands; `Track.bays`, their rails). The first beads, a
+  session at work ahead of one that only stands, stand one at each bay's
+  front and the next two behind the first, on the rail; a count of bays says
+  how many more the limit allows.
 - `src/pieces.ts`: the track pieces on a grid of 1.5, pure, with no three.js:
   a straight under each platform, and quarter turns of one radius, 4.5. The
   rule says which offsets between two platforms they can join: level (a
@@ -188,7 +204,15 @@
   (`placed`, by platform key) and lays the main line of such a flow through
   them as `Track.path`, which `draw` lays as tiles and swept turns. The
   sandbox page puts them, as a visitor drags a stage; the yard page puts
-  none. A flow with a siding stage is laid as it was.
+  none. A flow with a siding stage is laid as it was. A platform that works
+  more than one bead at once has bays: straights a step of the grid apart, the
+  rail the first, each left by an S, `curve`, which is this file's and which
+  `motion.ts` has as it had, and rejoined by its mirror, the turnouts of one
+  scaled by the bay's number so they nest and never cross. `bays` gives
+  their polylines, `half` how far its piece then reaches either side of its
+  middle, 6 for one bay and 3 more for each other, and `bayed` the path of a
+  placed track as a wagon in one bay has it, with the bay in the place of the
+  piece.
 - `src/kit.ts`: the models, behind `loadKit`, all Kenney's and CC0, each
   pack's subset with its licence in `public/kit/`: the Train Kit (rails,
   wagons, locomotives), City Kit Industrial in `city/` (the hut is
@@ -245,7 +269,11 @@
   track a stop holds the track's `path`, and the way between two of its stops
   is the stretch of it between them (`stretch`, by `station`, a place's length
   along the path, and `point`, the pose at a length), forward or back; `along`
-  turns a pose with the rail round a turn and never by a half circle.
+  turns a pose with the rail round a turn and never by a half circle. A wagon
+  in one of a platform's bays has the bay's path, so a way between two paths
+  that are the same where they run together is along the one that holds the
+  other's place, and otherwise back along the first to where the two part,
+  which for the bays of a platform is its entry, and on along the second.
 - `src/sound.ts`: which sound an event is (`cueOf`), and the three sounds,
   made with the Web Audio API when they are asked for: no file is played.
 - `src/shunt.ts`: the shunters, pure as `motion.ts` is. An engine is
@@ -256,7 +284,7 @@
   main line would put it on one. A quieter return line is laid as rail beside
   every track, from the headshunt's points to the buffer: one track past the
   parked shunter, then the points out to it. A siding's points cross it by
-  lying over it. The points are S-curves (`curve` in `motion.ts`), each
+  lying over it. The points are S-curves (`curve`, in `src/pieces.ts`), each
   rail swept along the bezier and run on as waypoints. Their sleepers are
   the straights' sleepers: one box, laid by `sleepers` in `src/scene.ts`,
   `SLEEPER_THICK` thick and `SLEEPER_SPACING` apart by arc length. On a placed
@@ -323,7 +351,10 @@
   with its name, Rename and Remove, and the stage's ways back above its
   buttons: each it has, with Remove, then "Send back to", a choice of the stages
   before it, an outcome's name (`changes` to begin with) and Add. Enter in the
-  outcome's name is that Add, not Rename. A platform is pressed at its middle and at
+  outcome's name is that Add, not Rename. An agent stage's card has, under its
+  name, "At once", a number from 1 to 8 with Set beside it, and says in
+  place of its help line why a number is refused; Enter in it is that Set.
+  A stage of people or of a script has no such field. A platform is pressed at its middle and at
   its name, a square of 48 px round each, and anywhere on its slab, found
   where the press meets the slab's top. A plus is tried first, so a press on a
   plus never opens a platform. A platform is tried before the track, so a
@@ -348,19 +379,24 @@
   is past the slop, 5 px with a mouse and 10 with a finger: the controls stop
   panning, the card closes, and the platform follows the pointer in steps of
   the grid to the spots `placeAt` accepts, and stays at the last one where it
-  refuses. A second finger does not move it. The first drag puts every
-  platform of the track where it stands, on the grid (the rows are half a
-  unit off it, all alike), as the `placed` that `layout` takes; each step
-  draws the yard again, the picture it replaces giving back what it held
+  refuses. A second finger does not move it. Every platform of the track is
+  put where the page starts, on the grid (the rows are half a unit off it, all
+  alike), as the `placed` that `layout` takes, so the track is laid from
+  the pieces at once and a stage that works several beads at once has its
+  bays on it. Until a platform has been moved by hand the track is a `row`
+  that an edit lays anew;
+  each step of a drag draws the yard again, the picture it replaces giving back what it held
   (`release`), and stands the stock where the replay's clock has it, and the
   replay goes on. `placed` stays in the page: nothing is saved, and
   the line that is taken has none. A tap that does not move still opens the
   card, and a drag on empty ground still pans. An edit keeps the spots: a
   stage renamed keeps its own, one taken off drops it, and one added takes
   the first spot `placeNear` finds from the middle between its neighbours,
-  or stands in its slot where there is none. Once a platform has been put, an
-  edit does not fit the track to the window again, and holds the platform at
-  the change only where the view is too small to read. From the first stage
+  or stands in its slot where there is none; one whose limit is set, and so
+  whose piece changes length, keeps its spot where the pieces still serve it
+  and else takes the first they do near it. Once a platform has been moved by
+  hand, an edit does not fit the track to the window again, and holds the
+  platform at the change only where the view is too small to read. From the first stage
   added to the track, the bar has a row under the player's with a "Take this
   line" button. The button saves `sandbox.tar`, the track as a line
   (`src/line.ts`, `src/tar.ts`), and then shows the three lines that unpack,

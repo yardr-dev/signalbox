@@ -4,6 +4,7 @@ import snapshot from "../public/yard.json";
 import {
   age,
   atWork,
+  BAYS,
   BILLBOARD_X,
   BOARD_GAP,
   BOARD_HEAD,
@@ -55,7 +56,7 @@ import {
   type Slots,
 } from "../src/layout";
 import type { Point } from "../src/layout";
-import { join, PIECE } from "../src/pieces";
+import { bays, GRID, half, join, PIECE } from "../src/pieces";
 import type { Bead, Flow, Yard } from "../src/yard";
 
 // The committed snapshot is the fixture: the demo yard, as scripts/demo.mjs
@@ -1215,7 +1216,8 @@ describe("a placed track", () => {
     });
     // A platform that was not put keeps its slot, and so do its wagons.
     for (const stage of ["one", "three", "four"]) expect(around(l, stage)).toEqual(around(base, stage));
-    expect(l.platforms.filter((p) => p.stage !== "two")).toEqual(base.platforms.filter((p) => p.stage !== "two"));
+    // A placed platform says where its piece is, which one in its slot's row has no need to.
+    expect(l.platforms.filter((p) => p.stage !== "two").map(({ piece, ...p }) => p)).toEqual(base.platforms.filter((p) => p.stage !== "two"));
     expect(l.vehicles.filter((v) => v.platform === key("four"))).toEqual(base.vehicles.filter((v) => v.platform === key("four")));
   });
 
@@ -1233,7 +1235,10 @@ describe("a placed track", () => {
     const slots = Object.fromEntries(names.map((stage, i) => [key(stage), { x: i * STAGE_PITCH, z: line }]));
     const l = placing(slots);
     const { path, ...track } = l.tracks[0]!;
-    expect({ ...l, tracks: [track] }).toEqual(base);
+    // But for the pieces its platforms say they stand on: PIECE either side of the rail's middle.
+    const platforms = l.platforms.map(({ piece, ...p }) => p);
+    expect({ ...l, platforms, tracks: [track] }).toEqual(base);
+    expect(l.platforms.map((p) => p.piece)).toEqual(names.map((_, i) => [{ x: i * STAGE_PITCH - PIECE, z: line }, { x: i * STAGE_PITCH + PIECE, z: line }]));
     expect(path).toEqual([-12, -6, 6, 18, 30, 42].map((x) => ({ x, z: line })));
   });
 
@@ -1276,5 +1281,155 @@ describe("a placed track", () => {
   test("the same placing gives the same picture", () => {
     const put = { [key("one")]: { x: 0, z: 12 }, [key("two")]: { x: 33, z: 21 } };
     expect(placing(put)).toEqual(placing(put));
+  });
+
+  describe("a stage that works more than one bead at once", () => {
+    // The fixture with its second stage naming the group of hands, as a stage a visitor added does, and that group's limit, and two of its beads at work: pier-a, and pier-b, which the others, pier-c to pier-e, wait behind.
+    const crewed = (limit: number, stage = 1): Yard => {
+      const y = pier();
+      y.flows[0]!.flows[0]!.stages[stage]!.group = "pier-hands";
+      y.groups[0]!.limit = limit;
+      y.beads[1] = bead("pier-b", { depot: "pier", stage: "two", group: "pier-hands", working: true, created_at: "2099-01-02T00:00:00Z" });
+      return y;
+    };
+    // Far enough apart for the longest piece: 48 along, on the grid, level.
+    const row = Object.fromEntries(names.map((stage, i) => [key(stage), { x: 48 * i, z: 12 }]));
+    const two = (l: ReturnType<typeof layout>) => l.platforms.find((p) => p.key === key("two"))!;
+    const where = (l: ReturnType<typeof layout>, id: string) => l.vehicles.find((v) => v.key === id)!.at;
+    const rail = 12;
+
+    test("a platform has a bay for each unit of its group's limit, up to four: each bay's front a step of the grid further from the slab than the one before, the first the rail's own front", () => {
+      for (const [limit, n] of [[1, 1], [2, 2], [3, 3], [4, 4], [5, 4], [8, 4], [0, 1]] as const) {
+        const p = two(placing(row, crewed(limit)));
+        expect(BAYS).toBe(4);
+        if (n === 1) {
+          expect(p.bays, `limit ${limit}`).toBeUndefined();
+          continue;
+        }
+        expect(p.bays, `limit ${limit}`).toEqual(Array.from({ length: n }, (_, i) => ({ x: p.front.x, z: rail - i * GRID })));
+        expect(p.bays![0]).toEqual(p.front);
+      }
+    });
+
+    test("with three, there are three bay fronts and two polylines of bays, the piece is 12 either side of the middle, and two worked beads stand at the first two fronts", () => {
+      const l = placing(row, crewed(3));
+      const p = two(l);
+      expect(p.bays).toHaveLength(3);
+      expect(l.tracks[0]!.bays).toEqual(bays({ x: 48, z: rail }, 3));
+      expect(l.tracks[0]!.bays).toHaveLength(2);
+      expect(p.piece).toEqual([{ x: 48 - 12, z: rail }, { x: 48 + 12, z: rail }]);
+      expect(half(3)).toBe(12);
+      expect(where(l, "pier-a")).toEqual(p.bays![0]);
+      expect(where(l, "pier-b")).toEqual(p.bays![1]);
+      // The third bay has the first bead that is not at work, and the next two stand behind the first, where slots 1 and 2 are.
+      expect(where(l, "pier-c")).toEqual(p.bays![2]);
+      expect(where(l, "pier-d")).toEqual({ x: p.front.x - SLOT_PITCH, z: rail });
+      expect(where(l, "pier-e")).toEqual({ x: p.front.x - 2 * SLOT_PITCH, z: rail });
+      expect(l.counts.filter((c) => c.platform === key("two"))).toEqual([]);
+    });
+
+    test("with two, the beads past the bays wait behind the first on the rail, in slots 1 and 2, and the rest are counted", () => {
+      const l = placing(row, crewed(2));
+      const p = two(l);
+      expect(p.piece).toEqual([{ x: 48 - 9, z: rail }, { x: 48 + 9, z: rail }]);
+      expect(l.vehicles.filter((v) => v.platform === key("two")).map((v) => [v.key, v.at])).toEqual([
+        ["pier-a", p.bays![0]],
+        ["pier-b", p.bays![1]],
+        ["pier-c", { x: p.front.x - SLOT_PITCH, z: rail }],
+        ["pier-d", { x: p.front.x - 2 * SLOT_PITCH, z: rail }],
+      ]);
+      // One more than is drawn: two bays and two behind them.
+      expect(l.counts.filter((c) => c.platform === key("two"))).toEqual([{ key: `${key("two")}#beads`, platform: key("two"), at: { x: 48 - PLATFORM_LENGTH / 2, z: rail }, more: 1, of: "beads" }]);
+    });
+
+    test("a platform of one bay is as it was: the first beads are in the rail's slots, and a count says how many more", () => {
+      const placed = placing(row, crewed(1));
+      expect(two(placed).bays).toBeUndefined();
+      expect(placed.tracks[0]!.bays).toBeUndefined();
+      expect(placed.vehicles.filter((v) => v.platform === key("two")).map((v) => v.at)).toEqual([0, 1, 2].map((s) => ({ x: two(placed).front.x - s * SLOT_PITCH, z: rail })));
+      expect(placed.counts.filter((c) => c.platform === key("two"))).toHaveLength(1);
+    });
+
+    test("its piece is as long as its bays make it, and the path runs through it: entry, exit, and the joins from its ends", () => {
+      const l = placing({ ...row, [key("three")]: { x: 48 * 2, z: 36 } }, crewed(3));
+      const path = l.tracks[0]!.path!;
+      const [entry, exit] = two(l).piece!;
+      const i = path.findIndex((p) => p.x === entry.x && p.z === entry.z);
+      expect(path[i + 1]).toEqual(exit);
+      // The straight to the entry from the first piece's exit at 6, and a join on from the exit to three's entry at 90, 24 below.
+      expect(path.slice(path.findIndex((p) => p.x === 6 && p.z === rail), i + 1)).toEqual([{ x: 6, z: rail }, entry]);
+      expect(path.slice(i + 1, i + 1 + join(exit, { x: 90, z: 36 })!.length)).toEqual(join(exit, { x: 90, z: 36 }));
+    });
+
+    test("the first platform's longer piece begins the track, and the last's ends it", () => {
+      const first = placing(row, crewed(3, 0));
+      expect(first.platforms[0]!.piece).toEqual([{ x: -12, z: rail }, { x: 12, z: rail }]);
+      expect(first.tracks[0]!.at).toEqual({ x: -12, z: rail });
+      expect(first.tracks[0]!.path![0]).toEqual({ x: -12 - HEADSHUNT, z: rail });
+      expect(first.tracks[0]!.park).toEqual({ x: -12 + PARK_X, z: rail });
+      const last = placing(row, crewed(2, 3));
+      expect(last.platforms[3]!.piece).toEqual([{ x: 144 - 9, z: rail }, { x: 144 + 9, z: rail }]);
+      expect(last.tracks[0]!.path!.at(-1)).toEqual({ x: 153, z: rail });
+      expect(last.tracks[0]!.length).toBe(153 - -PIECE);
+    });
+
+    test("with more than four, a count says how many are not drawn, at the left end of the last bay's straight", () => {
+      for (const limit of [5, 6, 8]) {
+        const l = placing(row, crewed(limit));
+        expect(two(l).bays).toHaveLength(4);
+        expect(l.counts.filter((c) => c.of === "bays"), `limit ${limit}`).toEqual([{ key: `${key("two")}#bays`, platform: key("two"), at: { x: 48 - PIECE, z: rail - 3 * GRID }, more: limit - 4, of: "bays" }]);
+      }
+      // Four is all that are drawn, and three of them are no more than that.
+      for (const limit of [1, 3, 4]) expect(placing(row, crewed(limit)).counts.filter((c) => c.of === "bays")).toEqual([]);
+      // A count of bays is a count of the platform and moves with it.
+      const moved = placing({ ...row, [key("two")]: { x: 51, z: 21 } }, crewed(6));
+      expect(moved.counts.find((c) => c.of === "bays")!.at).toEqual({ x: 51 - PIECE, z: 21 - 3 * GRID });
+    });
+
+    test("only a stage that a crew works, on a placed track, and that names its group: not people or a script, a group a route sends beads to, a track in a row or a flow with a siding", () => {
+      // A group of people or of a script has no bays, at any limit, and a stage that does not name the group has none.
+      for (const runner of ["manual", "exec"]) {
+        const y = crewed(4);
+        y.groups[0]!.runner = runner;
+        expect(two(placing(row, y)).bays, runner).toBeUndefined();
+      }
+      const unnamed = pier();
+      unnamed.groups[0]!.limit = 4;
+      expect(two(placing(row, unnamed)).bays).toBeUndefined();
+      const ghost = crewed(4);
+      ghost.flows[0]!.flows[0]!.stages[1]!.group = "ghost";
+      expect(two(placing(row, ghost)).bays).toBeUndefined();
+      // A track in a row, which nothing put, has no bays and no pieces.
+      const unplaced = layout(crewed(4));
+      expect(unplaced.platforms.some((p) => p.bays !== undefined || p.piece !== undefined)).toBe(false);
+      expect(unplaced.tracks[0]!.bays).toBeUndefined();
+      expect(unplaced.counts.filter((c) => c.of === "bays")).toEqual([]);
+      // Nor a flow with a siding stage, whatever is put (decide is a person's, so the track is laid as it was).
+      const sided = crewed(4);
+      sided.flows[0]!.flows[0]!.stages[2] = { stage: "three", next: ["four"], human: true };
+      expect(placing(row, sided).platforms.some((p) => p.bays !== undefined || p.piece !== undefined)).toBe(false);
+    });
+
+    test("every platform of a placed track says where its piece is, bays or not, and the others have its middle between: PIECE either side for one bay", () => {
+      const l = placing(row, crewed(3));
+      expect(l.platforms.map((p) => p.piece)).toEqual([
+        [{ x: -PIECE, z: rail }, { x: PIECE, z: rail }],
+        [{ x: 48 - 12, z: rail }, { x: 48 + 12, z: rail }],
+        [{ x: 96 - PIECE, z: rail }, { x: 96 + PIECE, z: rail }],
+        [{ x: 144 - PIECE, z: rail }, { x: 144 + PIECE, z: rail }],
+      ]);
+      expect(base.platforms.some((p) => p.piece !== undefined)).toBe(false);
+    });
+
+    test("what follows the rail goes with its bays: wagons in them, the crew's building and places, the count, as the platform is put anywhere", () => {
+      const at = (put: Record<string, Point>) => placing(put, crewed(6));
+      const [there, here] = [at({ ...row, [key("two")]: { x: 48, z: 12 } }), at({ ...row, [key("two")]: { x: 54, z: 24 } })];
+      const [dx, dz] = [6, 12];
+      const moved = (l: ReturnType<typeof layout>) => [...two(l).bays!, ...l.vehicles.filter((v) => v.platform === key("two")).map((v) => v.at), ...l.counts.filter((c) => c.platform === key("two")).map((c) => c.at)];
+      moved(here).forEach((p, i) => {
+        expect(p.x, `${i}`).toBeCloseTo(moved(there)[i]!.x + dx, 9);
+        expect(p.z, `${i}`).toBeCloseTo(moved(there)[i]!.z + dz, 9);
+      });
+    });
   });
 });

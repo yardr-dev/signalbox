@@ -27,6 +27,7 @@ import {
   type Board,
   type Layout,
   type Person,
+  type Platform,
   type Point,
   type Coal,
   type Gate,
@@ -62,7 +63,7 @@ import {
   type Stop,
 } from "./motion";
 import { building, fault, gridTone, iron, lamp, liveried, paint, smoke, tinted, weathering, type Accent, type Tone } from "./palette";
-import { GRID, stretches } from "./pieces";
+import { bayed, bays, GRID, stretches } from "./pieces";
 import { consist, coord, freight, hauling, keeps, Shunter, shunting, type Haul, type Order, type Plan } from "./shunt";
 import { SNOW, type Theme } from "./theme";
 import type { Allowance, Bead, Provider, Quota } from "./yard";
@@ -755,6 +756,15 @@ export function draw(l: Layout, kit: Kit, theme?: Theme, logo?: THREE.Texture): 
       const [head, end] = [t.path[0]!, t.path.at(-1)!];
       root.add(bufferStop(head.x - 0.15, head.z));
       root.add(bufferStop(end.x + 0.15, end.z));
+      // The bays of its platforms, each a turnout off the rail, a straight and
+      // a turnout back on: the points of a siding laid again, and the straight
+      // as any other.
+      for (const bay of t.bays ?? []) {
+        for (const { turn, way } of stretches(bay)) {
+          if (turn) rails.curve(way[0]!, way.at(-1)!);
+          else rails.run(way[0]!, measure(way), heading(way[0]!, way[1]!));
+        }
+      }
     } else {
       // From the headshunt, where its shunter is parked, to the buffer: one
       // track past the shunter, then the main line on.
@@ -1098,6 +1108,18 @@ export class Stock {
     const asked = new Map<string, Map<string, Haul[]>>();
     const closing = new Map<string, { key: string; wagon: Wagon; from: Stop }[]>();
     const gave = new Set<string>();
+    // The way of a placed track as a wagon at a place of a platform has it: the
+    // track's path, or where the place is the front of one of the platform's
+    // bays, the path through that bay (pieces.ts bayed), one array for each bay
+    // however many wagons stand there.
+    const lanes = new Map<string, Point[]>();
+    const wayAt = (path: Point[], platform: Platform, at: Point): Point[] => {
+      const bay = platform.bays?.findIndex((b) => b.x === at.x && b.z === at.z) ?? -1;
+      if (bay < 1 || platform.piece === undefined) return path;
+      const key = `${platform.key}#${bay}`;
+      if (!lanes.has(key)) lanes.set(key, bayed(path, platform.piece, bays({ x: platform.at.x, z: platform.front.z }, platform.bays!.length)[bay - 1]!));
+      return lanes.get(key)!;
+    };
     const ask = (track: string, consist: string, haul: Haul) => {
       const consists = asked.get(track) ?? new Map<string, Haul[]>();
       asked.set(track, consists);
@@ -1113,8 +1135,9 @@ export class Stock {
       const track = platform && tracks.get(`${platform.depot}/${platform.flow}`);
       const mouth = sidings.get(v.platform)?.at;
       // On a placed track its line is the rail of its own platform, the rows
-      // of a track differ, and its way is the track's path.
-      const path = track?.path;
+      // of a track differ, and its way is the track's path, through the bay it
+      // stands in where it stands in one.
+      const path = track?.path !== undefined && platform ? wayAt(track.path, platform, v.at) : undefined;
       const stop: Stop = {
         at: v.at,
         line: path !== undefined && platform ? platform.front.z : (track?.at.z ?? v.at.z),

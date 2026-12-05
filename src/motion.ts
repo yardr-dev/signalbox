@@ -3,6 +3,12 @@
 // a thing is. Pure, like layout.ts; scene.ts moves the models along it.
 
 import { HEADSHUNT, PARK_X, PEER_RAIL_Z, PLATFORM_LENGTH, RETURN_Z, SIDING_Z, SLOT_PITCH, type Person, type Point } from "./layout";
+import { curve } from "./pieces";
+
+// The S-curve is pieces.ts's, which cannot import this file (layout.ts imports
+// pieces.ts, and this file imports layout.ts): the points here and the bays
+// there are the one curve.
+export { curve };
 
 // Units of ground a second: a stage's pitch takes most of one.
 export const TRAIN_SPEED = 14;
@@ -51,22 +57,6 @@ export interface Stop {
   // else: the line, the return line and the points are those of a track laid
   // in a row.
   path?: Point[];
-}
-
-// An S-curve from one straight to another: a cubic bezier with its tangents
-// along x at both ends, sampled every step or so, ends included. The middle
-// sample is the curve's middle exactly.
-export function curve(from: Point, to: Point, step = 0.25): Point[] {
-  const mid = (from.x + to.x) / 2;
-  const n = Math.max(2, 2 * Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / (2 * step)));
-  const at = (t: number): Point => {
-    const u = 1 - t;
-    return {
-      x: u * u * u * from.x + 3 * u * u * t * mid + 3 * u * t * t * mid + t * t * t * to.x,
-      z: u * u * u * from.z + 3 * u * u * t * from.z + 3 * u * t * t * to.z + t * t * t * to.z,
-    };
-  };
-  return Array.from({ length: n + 1 }, (_, k) => at(k / n));
 }
 
 // The turnout past a track's parked shunter: the points start clear of it,
@@ -130,12 +120,9 @@ function blocked(line: number, a: number, b: number, standing: readonly Point[])
 // straight. On a placed track there is one rail, its path: the way between two
 // of its stops is the stretch of the path between them, forward or back, with
 // no return line to run round on, whatever stands, and an engine alone goes
-// the same way.
+// the same way. A platform's bays are paths of their own (railway, below).
 export function route(from: Stop, to: Stop, standing: readonly Point[] = [], alone = false): Point[] {
-  if (from.path || to.path) {
-    const path = from.path;
-    return path && path === to.path ? stretch(path, station(path, from.at), station(path, to.at)) : [from.at, to.at];
-  }
+  if (from.path || to.path) return railway(from, to);
   if (from.line !== to.line) return [from.at, to.at];
   if (from.mouth && to.mouth && from.mouth.x === to.mouth.x) return [from.at, to.at];
   if (alone && (from.mouth || to.mouth)) {
@@ -189,6 +176,43 @@ export function route(from: Stop, to: Stop, standing: readonly Point[] = [], alo
     over.push({ x: join.x + way * RETURN_Z, z });
   }
   return [from.at, ...out, ...over, ...into, to.at];
+}
+
+// How near a place has to be to a path to be on it, for the way between two
+// paths: what rounding leaves, and a good deal over.
+const ON = 0.01;
+
+// The way between two stops where either is on a placed track. One path is one
+// rail: the stretch of it between the stops. A wagon in one of a platform's
+// bays has the bay's path, the track's with the bay in place of the platform's
+// piece (pieces.ts bayed), and two such paths are one rail where they are the
+// same, so a way to a place on the first stop's path is along it, and a way
+// from a place on the second's is along that. Otherwise the wagon runs back
+// along its own path to where the two part, which for the bays of one platform
+// is the platform's entry, every bay's path having the track's up to there, and
+// on along the other's. Two paths that have no start in common are two tracks,
+// with no rail between them: joined straight, as a path and none are. A way
+// along two paths begins and ends on the stops' own places, which a path of
+// another array comes near to and a length along it does not give back to the
+// digit.
+function railway(from: Stop, to: Stop): Point[] {
+  const [a, b] = [from.path, to.path];
+  if (a === undefined || b === undefined) return [from.at, to.at];
+  if (a === b) return stretch(a, station(a, from.at), station(a, to.at));
+  const ends = (way: Point[]) => [from.at, ...way.slice(1, -1), to.at];
+  if (apart(a, to.at) <= ON) return ends(stretch(a, station(a, from.at), station(a, to.at)));
+  if (apart(b, from.at) <= ON) return ends(stretch(b, station(b, from.at), station(b, to.at)));
+  const shared = parted(a, b);
+  if (shared === 0) return [from.at, to.at];
+  const [back, on] = [measure(a.slice(0, shared)), measure(b.slice(0, shared))];
+  return ends([...stretch(a, station(a, from.at), back), ...stretch(b, on, station(b, to.at)).slice(1)]);
+}
+
+// How many points two paths begin with in common.
+function parted(a: Point[], b: Point[]): number {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n]!.x === b[n]!.x && a[n]!.z === b[n]!.z) n++;
+  return n;
 }
 
 // Out of the picture: along the main line, past the buffer at its end. On a
@@ -278,7 +302,10 @@ export function along(path: Point[], part: number, facing?: number): Pose {
     if (left <= length) break;
     left -= length;
   }
-  return pose;
+  // The whole way is at its end to the digit, which a length summed along the
+  // way and taken off again does not always give back.
+  const end = path.at(-1);
+  return part >= 1 && end !== undefined && path.length > 1 ? { ...pose, x: end.x, z: end.z } : pose;
 }
 
 // The segments of a path that have a length, each with the length of the path
@@ -295,6 +322,21 @@ function segments(path: Point[]): { a: Point; b: Point; length: number; start: n
     start += length;
   }
   return out;
+}
+
+// How far a place is from a path: from the nearest of its segments, or from its
+// one point. The path ends where it does here, unlike in station.
+export function apart(path: Point[], at: Point): number {
+  let least = Infinity;
+  for (let i = 0; i < path.length; i++) {
+    const a = path[i]!;
+    const b = path[i + 1] ?? a;
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const length = dx * dx + dz * dz;
+    const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((at.x - a.x) * dx + (at.z - a.z) * dz) / length));
+    least = Math.min(least, Math.hypot(at.x - (a.x + dx * t), at.z - (a.z + dz * t)));
+  }
+  return least;
 }
 
 // Where a place is on a path: the length of the path up to the point of it

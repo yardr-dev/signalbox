@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { PLATFORM_LENGTH, STAGE_PITCH, type Point } from "../src/layout";
 import { along, heading, measure } from "../src/motion";
-import { fits, GRID, join, PIECE, snap, stretches, through, TURN_RADIUS } from "../src/pieces";
+import { bayed, BAY_RUN, bays, curve, entryOf, fits, GRID, half, join, PIECE, snap, stretches, through, TURN_RADIUS } from "../src/pieces";
 
 const r = TURN_RADIUS;
 const quarter = (Math.PI / 2) * r;
@@ -95,6 +95,15 @@ describe("the grid and the pieces", () => {
     // layout.ts takes its pitch from this file's piece: the two cannot drift.
     expect(2 * PIECE).toBe(STAGE_PITCH);
     expect(PLATFORM_LENGTH).toBeLessThan(2 * PIECE);
+  });
+
+  test("a bay's turnout runs two steps of the grid, so a piece with bays reaches 6, 9, 12 or 15 either side of its middle, on the grid, and one with a bay is the piece it was", () => {
+    expect(BAY_RUN).toBe(2 * GRID);
+    expect([1, 2, 3, 4].map(half)).toEqual([6, 9, 12, 15]);
+    expect(half(1)).toBe(PIECE);
+    for (const n of [1, 2, 3, 4, 5, 8]) expect(half(n) % GRID, `${n}`).toBe(0);
+    // No bay is still the rail the platform stands on.
+    expect(half(0)).toBe(PIECE);
   });
 });
 
@@ -339,6 +348,19 @@ describe("the way through platforms", () => {
     expect(way.slice(i, i + join(a, b)!.length)).toEqual(join(a, b));
   });
 
+  test("a platform with bays has a piece as long as they make it, and the way runs from its entry to its exit, the headshunt as long before the first as ever", () => {
+    // Three bays, 12 either side of the middle, and a platform of one bay, which has the half it was.
+    expect(through([at(0, 12), at(36, 12)], 6, [half(3), PIECE])).toEqual([at(-18, 12), at(-12, 12), at(12, 12), at(30, 12), at(42, 12)]);
+    // The join starts at the exit of the long piece, and ends at the entry of the one that follows it.
+    const way = through([at(0, 12), at(36, 30)], 6, [half(2)]);
+    expect(way.slice(0, 3)).toEqual([at(-15, 12), at(-9, 12), at(9, 12)]);
+    expect(way.slice(2, 2 + join(at(9, 12), at(30, 30))!.length)).toEqual(join(at(9, 12), at(30, 30)));
+    expect(way.at(-1)).toEqual(at(42, 30));
+    // A half for no platform is PIECE: the way as it was.
+    expect(through([at(0, 12), at(12, 12)], 6, [])).toEqual(through([at(0, 12), at(12, 12)], 6));
+    expect(through([at(0, 12), at(12, 12)], 6, [PIECE, PIECE])).toEqual(through([at(0, 12), at(12, 12)], 6));
+  });
+
   test("where the pieces cannot join two platforms one straight segment does, and nothing throws", () => {
     // Three off level, and one set behind the other.
     expect(through([at(0, 12), at(12, 15)], 6)).toEqual([at(-12, 12), at(-6, 12), at(6, 12), at(6, 15), at(18, 15)]);
@@ -356,6 +378,119 @@ describe("the way through platforms", () => {
     const way = through(given, 6);
     expect(given).toEqual(before);
     for (const p of way) for (const m of given) expect(p).not.toBe(m);
+  });
+});
+
+describe("a platform's bays", () => {
+  const rail = 12;
+  const middle = at(30, rail);
+  // How far a polyline is from the rail at an x: it runs one way along x, so each x has one point of it.
+  const off = (way: Point[], x: number): number => {
+    for (let i = 1; i < way.length; i++) {
+      const [a, b] = [way[i - 1]!, way[i]!];
+      if (x >= a.x && x <= b.x) return rail - (b.x === a.x ? a.z : a.z + ((b.z - a.z) * (x - a.x)) / (b.x - a.x));
+    }
+    return Number.NaN;
+  };
+
+  test("a platform of n bays has n - 1 polylines besides its own rail, none for one", () => {
+    expect([0, 1].map((n) => bays(middle, n))).toEqual([[], []]);
+    expect([2, 3, 4].map((n) => bays(middle, n).length)).toEqual([1, 2, 3]);
+    // The first n - 1 of the polylines are the same whatever n is: a platform with another bay has the rest as they were.
+    expect(bays(middle, 4).slice(0, 2)).toEqual(bays(middle, 3));
+  });
+
+  test("each is a turnout off the rail, a straight a step of the grid further out than the one before, and a turnout back on", () => {
+    for (const n of [2, 3, 4]) {
+      bays(middle, n).forEach((way, k) => {
+        const i = k + 1;
+        const z = rail - GRID * i;
+        // Ends on the rail, a turnout's run for each bay before the straight, which spans the piece of one bay either side of the middle.
+        expect(way[0], `${n} bays, bay ${i}`).toEqual(at(30 - PIECE - BAY_RUN * i, rail));
+        expect(way.at(-1), `${n} bays, bay ${i}`).toEqual(at(30 + PIECE + BAY_RUN * i, rail));
+        expect(way.filter((p) => p.z === z)).toEqual([at(30 - PIECE, z), at(30 + PIECE, z)]);
+        for (const p of way) if (p.x > 30 - PIECE && p.x < 30 + PIECE) expect(p.z).toBe(z);
+        // The turnouts are the S of the points (curve): the one in and the one out, sampled as it samples.
+        const [on, off] = [curve(at(30 - PIECE - BAY_RUN * i, rail), at(30 - PIECE, z)), curve(at(30 + PIECE, z), at(30 + PIECE + BAY_RUN * i, rail))];
+        expect(way).toEqual([...on, ...off]);
+        // It runs one way along x, a point said once.
+        way.slice(1).forEach((p, j) => expect(p.x).toBeGreaterThan(way[j]!.x));
+      });
+    }
+  });
+
+  test("a turnout shifts a bay one step and runs two: half way along it the bay is half way out, and it is flat where it leaves and where it arrives", () => {
+    for (const [k, way] of bays(middle, 4).entries()) {
+      const i = k + 1;
+      const run = BAY_RUN * i;
+      expect(off(way, 30 - PIECE - run / 2), `${i}`).toBeCloseTo((GRID * i) / 2, 9);
+      expect(off(way, 30 + PIECE + run / 2), `${i}`).toBeCloseTo((GRID * i) / 2, 9);
+      // Flat at both ends, as curve is: the first step off the rail is far less than a step of the way along.
+      expect(off(way, 30 - PIECE - run + 0.1)).toBeLessThan(0.02 * i);
+      expect(off(way, 30 - PIECE - 0.1)).toBeGreaterThan(GRID * i - 0.02 * i);
+    }
+  });
+
+  test("they nest: where two run at one x the outer is further from the rail than the inner, and they never cross or meet", () => {
+    const set = bays(middle, 4);
+    for (let k = 1; k < set.length; k++) {
+      const [inner, outer] = [set[k - 1]!, set[k]!];
+      let x = inner[0]!.x;
+      for (; x <= inner.at(-1)!.x; x += 0.01) {
+        expect(off(outer, x), `bay ${k + 1} over bay ${k} at x = ${x}`).toBeGreaterThan(off(inner, x));
+      }
+      // Where wagons stand, on the straights, they are a step of the grid apart, 0.3 clear of a wagon's 1.2 each side.
+      expect(off(outer, 30) - off(inner, 30)).toBeCloseTo(GRID, 9);
+    }
+    expect(GRID).toBeGreaterThan(1.2);
+  });
+
+  test("the same bays stand at another middle, moved", () => {
+    const [here, there] = [bays(at(30, 12), 3), bays(at(-6, 40.5), 3)];
+    here.forEach((way, k) => {
+      expect(there[k]).toHaveLength(way.length);
+      way.forEach((p, j) => {
+        expect(there[k]![j]!.x - p.x).toBeCloseTo(-36, 9);
+        expect(there[k]![j]!.z - p.z).toBeCloseTo(28.5, 9);
+      });
+    });
+  });
+});
+
+describe("a bay in the way of a track", () => {
+  const rail = 12;
+  const middle = at(30, rail);
+  // A track of two platforms in a row, the first with three bays: the headshunt, its piece 12 either side of its middle, a straight, the second's piece.
+  const path = through([middle, at(66, rail)], 6, [half(3), PIECE]);
+  const piece: [Point, Point] = [at(18, rail), at(42, rail)];
+  const [one, two] = bays(middle, 3) as [Point[], Point[]];
+
+  test("a platform's piece is where the path has its entry and then its exit, and not where it only passes through its entry", () => {
+    expect(path).toEqual([at(12, rail), at(18, rail), at(42, rail), at(60, rail), at(72, rail)]);
+    expect(entryOf(path, piece)).toBe(1);
+    expect(entryOf(path, [at(60, rail), at(72, rail)])).toBe(3);
+    expect(entryOf(path, [at(1, 1), at(2, 2)])).toBe(-1);
+    // A loop's straight can pass through an entry on the grid, and the piece has its exit next.
+    const passing = [at(0, 0), at(18, rail), at(18, 30), at(18, rail), at(42, rail)];
+    expect(entryOf(passing, piece)).toBe(3);
+  });
+
+  test("the way through a bay is the path up to the bay's first point, the bay, and the path on from its last, no point said twice", () => {
+    // The longest bay's turnouts begin at the entry and end at the exit: the bay takes the piece's place.
+    expect(bayed(path, piece, two)).toEqual([path[0], ...two, ...path.slice(3)]);
+    // A shorter one leaves the rail after the entry and rejoins it before the exit, which the rail still has.
+    const short = bayed(path, piece, one);
+    expect(short).toEqual([path[0], path[1], ...one, path[2], ...path.slice(3)]);
+    for (const way of [short, bayed(path, piece, two)]) way.slice(1).forEach((p, i) => expect(p.x === way[i]!.x && p.z === way[i]!.z).toBe(false));
+  });
+
+  test("it is a way of its own, and the path is not altered; where the path has no such piece it is the path", () => {
+    const given = structuredClone(path);
+    const way = bayed(path, piece, two);
+    expect(path).toEqual(given);
+    for (const p of way) for (const q of [...path, ...two]) expect(p).not.toBe(q);
+    expect(bayed(path, [at(1, 1), at(2, 2)], one)).toBe(path);
+    expect(bayed([], piece, one)).toEqual([]);
   });
 });
 

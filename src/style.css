@@ -922,7 +922,8 @@ body.sandbox {
   font-weight: 500;
 }
 
-#add input[type="text"] {
+#add input[type="text"],
+#add input[type="number"] {
   box-sizing: border-box;
   height: 32px;
   min-width: 0;
@@ -940,17 +941,20 @@ body.sandbox {
   color: var(--text-disabled);
 }
 
-#add input[type="text"]:hover {
+#add input[type="text"]:hover,
+#add input[type="number"]:hover {
   border-color: var(--border-hover);
 }
 
-#add input[type="text"]:focus {
+#add input[type="text"]:focus,
+#add input[type="number"]:focus {
   outline: none;
   border-color: var(--focus-ring);
   box-shadow: 0 0 0 1px var(--focus-ring);
 }
 
-#add input[type="text"][aria-invalid="true"] {
+#add input[type="text"][aria-invalid="true"],
+#add input[type="number"][aria-invalid="true"] {
   border-color: var(--text-error);
 }
 
@@ -961,6 +965,28 @@ body.sandbox {
 
 #add .actions button {
   flex: 1;
+}
+
+/* An agent stage's card has how many beads it works at once under its name: a
+   field and Set beside it, the one row, with the help line after it as the
+   name has. */
+#add .limit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#add .set {
+  display: flex;
+  gap: 8px;
+}
+
+#add .set input {
+  flex: 1;
+}
+
+#add .set button {
+  flex: none;
 }
 
 /* A stage's card has its ways back between its name and its buttons, set off by
@@ -1124,7 +1150,8 @@ body.sandbox {
   #add .kinds label span,
   #add button,
   #add select,
-  #add input[type="text"] {
+  #add input[type="text"],
+  #add input[type="number"] {
     height: 48px;
   }
 
@@ -1132,7 +1159,8 @@ body.sandbox {
      the field takes focus. Its label is 14px, and a field inherits that from the
      label it stands in unless it says otherwise. */
   #add select,
-  #add input[type="text"] {
+  #add input[type="text"],
+  #add input[type="number"] {
     font-size: 16px;
   }
 
@@ -1172,7 +1200,8 @@ body.sandbox {
   #add .kinds label span,
   #add button,
   #add select,
-  #add input[type="text"] {
+  #add input[type="text"],
+  #add input[type="number"] {
     transition-duration: 0ms;
   }
 }

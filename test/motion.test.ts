@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { PEER_LENGTH, RETURN_Z, SIDING_Z, SLOT_PITCH, type Person } from "../src/layout";
 import {
   along,
+  apart,
   brake,
   curve,
   doing,
@@ -40,7 +41,7 @@ import {
   type Stop,
 } from "../src/motion";
 import type { Point } from "../src/layout";
-import { join } from "../src/pieces";
+import { bayed, bays, curve as piecesCurve, GRID, half, join, PIECE, through } from "../src/pieces";
 
 // A track along z = 10 that ends at x = 66, and a siding's stub above it.
 const main = (x: number): Stop => ({ at: { x, z: 10 }, line: 10, end: 66 });
@@ -50,6 +51,10 @@ const foot = { x: 19.3 + SIDING_Z, z: 10 };
 const bend = curve(foot, stub.mouth!);
 
 describe("a curve between two straights", () => {
+  test("it is pieces.ts's, which the bays' turnouts are made with, and motion.ts has it as it had", () => {
+    expect(curve).toBe(piecesCurve);
+  });
+
   test("it leaves and joins tangentially, bending between", () => {
     expect(bend[0]).toEqual(foot);
     expect(bend.at(-1)).toEqual(stub.mouth);
@@ -435,9 +440,11 @@ describe("a placed track's path", () => {
     }
   });
 
-  test("stops of two paths, or of a path and none, have no rail between them and are joined straight", () => {
-    const other = { ...one, path: [...path] };
+  test("stops of two paths that share no rail, or of a path and none, have no rail between them and are joined straight", () => {
+    // Another track: the same path 100 down, which has no point of this one's.
+    const other = { ...one, at: { x: 2.95, z: 112 }, path: path.map((p) => ({ x: p.x, z: p.z + 100 })) };
     expect(route(one, other)).toEqual([one.at, other.at]);
+    expect(route(other, one)).toEqual([other.at, one.at]);
     expect(route(one, { ...two, path: undefined })).toEqual([one.at, two.at]);
     expect(route({ at: two.at, line: 36, end: 6 }, one)).toEqual([two.at, one.at]);
   });
@@ -459,5 +466,145 @@ describe("a placed track's path", () => {
     expect(back[0]).toBeCloseTo(0, 9);
     expect(Math.min(...back)).toBeCloseTo(-Math.PI, 3);
     expect(back.at(-1)).toBeCloseTo(0, 9);
+  });
+});
+
+describe("a place and a path", () => {
+  const line = [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 5 }];
+
+  test("how far a place is from a path is its distance from the nearest segment, the path ending where it does", () => {
+    expect(apart(line, { x: 4, z: 3 })).toBeCloseTo(3, 9);
+    expect(apart(line, { x: 12, z: 3 })).toBeCloseTo(2, 9);
+    expect(apart(line, { x: 10, z: 2 })).toBe(0);
+    expect(apart(line, { x: 10, z: 8 })).toBeCloseTo(3, 9);
+    // Past the end of the path is off it, though station gives it a length along the path run on.
+    expect(apart(line, { x: -2, z: 0 })).toBeCloseTo(2, 9);
+    expect(station(line, { x: -2, z: 0 })).toBeCloseTo(-2, 9);
+    // A path of one point, and none.
+    expect(apart([{ x: 1, z: 1 }], { x: 4, z: 5 })).toBe(5);
+    expect(apart([], { x: 4, z: 5 })).toBe(Infinity);
+  });
+
+  test("a whole way is at its end to the digit, where a length summed along it and taken off again is a hair short", () => {
+    // Lengths that do not add up in floating point.
+    const way = [{ x: 0.1, z: 0.2 }, { x: 0.7, z: 0.1 }, { x: 1.9, z: 0.3 }, { x: 2.3, z: 1.1 }, { x: 3.1, z: 0.7 }];
+    expect(along(way, 1)).toMatchObject({ x: 3.1, z: 0.7 });
+    expect(along(way, 7)).toMatchObject({ x: 3.1, z: 0.7 });
+    expect(along(way, 0)).toMatchObject({ x: 0.1, z: 0.2 });
+    // A way of one point is that point, as it was, and of none the origin.
+    expect(along([{ x: 4, z: 5 }], 1)).toMatchObject({ x: 4, z: 5 });
+    expect(along([], 1)).toMatchObject({ x: 0, z: 0 });
+  });
+});
+
+describe("the way along a platform's bays", () => {
+  // Two platforms level in a row, the first with three bays: the headshunt, its
+  // piece, 12 either side of its middle at 30, a straight, and the second's
+  // piece. Each bay has a path of its own, the track's with the bay in place of
+  // the piece.
+  const rail = 12;
+  const middle = { x: 30, z: rail };
+  const path = through([middle, { x: 66, z: rail }], 6, [half(3), PIECE]);
+  const entry = { x: 30 - half(3), z: rail };
+  const piece: [Point, Point] = [entry, { x: 30 + half(3), z: rail }];
+  const lanes = bays(middle, 3);
+  const ways = [path, ...lanes.map((lane) => bayed(path, piece, lane))];
+  // A wagon at a place of the platform: on the rail, or at the front of a bay, with that way.
+  const stand = (bay: number, x = 32.95): Stop => ({ at: { x, z: rail - bay * GRID }, line: rail, end: 72, path: ways[bay]! });
+  const [waiting, front1, front2] = [stand(0, 30), stand(1), stand(2)];
+  const before: Stop = { at: { x: 15, z: rail }, line: rail, end: 72, path };
+  const after: Stop = { at: { x: 66, z: rail }, line: rail, end: 72, path };
+  const near = (p: Point, of: Point[]) => apart(of, p);
+  // The most any pose along a way is from the nearest of some paths.
+  const keeping = (way: Point[], of: Point[][]) => Math.max(...Array.from({ length: 801 }, (_, i) => Math.min(...of.map((o) => near(along(way, i / 800), o)))));
+
+  test("a bay's path is the track's up to the bay and from it, so a way to a place of either is along it", () => {
+    // Both end where the track does, and the bay's has the first piece's straight and the headshunt before it.
+    for (const way of ways) {
+      expect(way[0]).toEqual(path[0]);
+      expect(way.at(-1)).toEqual(path.at(-1));
+    }
+    expect(ways[2]).toEqual([path[0], ...lanes[1]!, ...path.slice(3)]);
+    // A stop on the rail of the platform is not on a bay's path, and one on a bay is not on the rail.
+    expect(apart(ways[2]!, waiting.at)).toBeGreaterThan(1);
+    expect(apart(path, front2.at)).toBeGreaterThan(1);
+  });
+
+  test("from a wagon waiting on the rail to the front of a bay, it runs back along the rail to the platform's entry, and on along the bay", () => {
+    for (const bay of [front1, front2]) {
+      const way = route(waiting, bay);
+      expect(way[0]).toEqual(waiting.at);
+      expect(way.at(-1)).toEqual(bay.at);
+      // Back to the entry, the first point where the bays part, and no further: x only falls until there, and only rises after.
+      const turn = way.findIndex((p) => p.x === Math.min(...way.map((q) => q.x)));
+      expect(way[turn]).toEqual({ x: expect.closeTo(entry.x, 9), z: expect.closeTo(rail, 9) });
+      way.slice(1, turn + 1).forEach((p, i) => expect(p.x).toBeLessThanOrEqual(way[i]!.x));
+      way.slice(turn + 1).forEach((p, i) => expect(p.x).toBeGreaterThanOrEqual(way[turn + i]!.x));
+      // On the rail's path where it ran back, on the bay's where it runs on: never anywhere else.
+      expect(keeping(way, [path, bay.path!])).toBeLessThan(0.01);
+      expect(measure(way)).toBeCloseTo(station(path, waiting.at) - station(path, entry) + station(bay.path!, bay.at) - station(bay.path!, entry), 4);
+    }
+    // To the third bay it passes through the platform's entry, and to the second it does too.
+    expect(route(waiting, front2).some((p) => Math.hypot(p.x - entry.x, p.z - entry.z) < 1e-6)).toBe(true);
+    expect(route(waiting, front1).some((p) => Math.hypot(p.x - entry.x, p.z - entry.z) < 1e-6)).toBe(true);
+  });
+
+  test("from the front of a bay to the rail's place, the way back is along the bay and on along the rail, and the same stops give the same way the other way round", () => {
+    const way = route(front2, waiting);
+    expect(way[0]).toEqual(front2.at);
+    expect(way.at(-1)).toEqual(waiting.at);
+    expect(keeping(way, [path, front2.path!])).toBeLessThan(0.01);
+    // The one is the other the other way round: the same points, but the ends of each are the stop's own.
+    const back = route(waiting, front2);
+    expect(measure(way)).toBeCloseTo(measure(back), 6);
+    for (const [a, b] of [[way, [...back].reverse()]] as const) a.slice(1, -1).forEach((p, i) => expect(Math.hypot(p.x - b[i + 1]!.x, p.z - b[i + 1]!.z)).toBeLessThan(1e-6));
+  });
+
+  test("from a place before the platform to a bay's front, or from it to one after, is along the bay's path, never back", () => {
+    for (const bay of [front1, front2]) {
+      const [in_, out] = [route(before, bay), route(bay, after)];
+      expect(in_[0]).toEqual(before.at);
+      expect(in_.at(-1)).toEqual(bay.at);
+      expect(out[0]).toEqual(bay.at);
+      expect(out.at(-1)).toEqual(after.at);
+      for (const way of [in_, out]) {
+        way.slice(1).forEach((p, i) => expect(p.x).toBeGreaterThanOrEqual(way[i]!.x));
+        expect(keeping(way, [bay.path!])).toBeLessThan(0.01);
+      }
+      expect(measure(in_)).toBeCloseTo(station(bay.path!, bay.at) - station(bay.path!, before.at), 4);
+      expect(measure(out)).toBeCloseTo(station(bay.path!, after.at) - station(bay.path!, bay.at), 4);
+    }
+    // The way into the bay leaves the rail by its turnout, and the way out comes back on by the other.
+    const far = Math.max(...route(front2, after).map((p) => p.z));
+    expect(far).toBeCloseTo(rail, 6);
+  });
+
+  test("from the front of one bay to the front of another it runs back along its own to the entry, and on along the other's", () => {
+    const way = route(front1, front2);
+    expect(way.at(-1)).toEqual(front2.at);
+    expect(Math.min(...way.map((p) => p.x))).toBeCloseTo(entry.x, 9);
+    expect(keeping(way, [front1.path!, front2.path!])).toBeLessThan(0.01);
+    // And between two stops on one bay it is the stretch of its path.
+    const [a, b] = [stand(1, 30), stand(1, 33)];
+    expect(route(a, b).every((p) => p.z === rail - GRID)).toBe(true);
+  });
+
+  test("every way begins and ends on the stops' own places, to the digit, whichever of the paths it is along", () => {
+    const stops = [waiting, front1, front2, before, after];
+    for (const from of stops) {
+      for (const to of stops) {
+        const way = route(from, to);
+        expect(way[0], `${stops.indexOf(from)} to ${stops.indexOf(to)}`).toEqual(from.at);
+        expect(way.at(-1), `${stops.indexOf(from)} to ${stops.indexOf(to)}`).toEqual(to.at);
+        expect(keeping(way, [...ways, path])).toBeLessThan(0.01);
+      }
+    }
+  });
+
+  test("out of the picture from a bay is on along its path to the track's end, and past it", () => {
+    const out = exit(front2);
+    expect(out[0]).toEqual({ x: expect.closeTo(front2.at.x, 9), z: expect.closeTo(front2.at.z, 9) });
+    expect(out.at(-1)).toEqual({ x: expect.closeTo(path.at(-1)!.x + RUN_OUT, 9), z: expect.closeTo(rail, 9) });
+    expect(keeping(out, [[...front2.path!, { x: path.at(-1)!.x + RUN_OUT, z: rail }]])).toBeLessThan(0.01);
   });
 });

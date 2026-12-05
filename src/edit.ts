@@ -2,16 +2,17 @@
 // its description (src/demo.ts): where a stage can be added, which platforms
 // were added, which gap or platform a place is on, where a platform can stand
 // when it is dragged, and the description with a stage added, renamed or taken
-// off, or with a way back given to one added stage or taken from it. Nothing
-// here draws or plays: the page asks where (between, platformAt, added,
-// pressed, placeAt, placeNear) and what a card has to offer (earlier,
-// linksOf), changes the description (addStage, renameStage, removeStage,
-// addLink, removeLink) and plays the day again.
+// off, or with a way back given to one added stage or taken from it, or with the
+// number of beads an agent stage works at once set. Nothing here draws or
+// plays: the page asks where (between, platformAt, added, pressed, placeAt,
+// placeNear) and what a card has to offer (earlier, linksOf, limitOf), changes
+// the description (addStage, renameStage, removeStage, addLink, removeLink,
+// setLimit) and plays the day again.
 
 import { chance, leads, step, type Description, type Group, type Spec } from "./demo";
 import { BOARD_HEAD, flowIndex, HEADSHUNT, isSiding, PLATFORM_LENGTH, PLATFORM_WIDTH, PLATFORM_Z, travelOrder, type Board, type Layout, type Platform, type Point, type Track } from "./layout";
-import { along } from "./motion";
-import { fits, GRID, join, PIECE, snap } from "./pieces";
+import { along, apart } from "./motion";
+import { bays, entryOf, fits, GRID, join, PIECE, snap } from "./pieces";
 import type { Flow, Route, Stage } from "./yard";
 
 // What runs a stage: a session of an agent, a person, or a script.
@@ -358,8 +359,9 @@ export function earlier(description: Description, at: Removal): string[] {
 // passes the stage, those with `chance(id + from)` under a third go back once:
 // their step at the stage names the outcome and `to` as the way on, and the
 // steps from `to` up to the stage again follow it, halved (sendBack). The same
-// beads go whenever the yard is played, and a wagon that goes back runs on the
-// return line: nothing else is drawn for a link. It acts on a stage a visitor
+// beads go whenever the yard is played, and a wagon that goes back runs back
+// along the track (on the return line, on a track in a row): nothing else is
+// drawn for a link. It acts on a stage a visitor
 // added and refuses any other, as removeStage does, so the track's two ends are
 // refused. `to` stands before the stage on the track's main line, the outcome's
 // name is as a stage's, and a stage has an outcome of a name once. A bead goes
@@ -423,6 +425,50 @@ export function removeLink(description: Description, remove: Omit<Link, "to"> & 
   };
 }
 
+// How many beads an agent stage may work at once, the least and the most.
+export const LIMITS = [1, 8] as const;
+
+// A stage of a track, and how many beads it is to work at once.
+export interface Limiting extends Removal {
+  limit: number;
+}
+
+// The group that works the beads of an agent stage: a stage a visitor added,
+// whose group is run by agents, as addStage makes it for an agent. A stage of
+// people or of a script is no agent's, and is refused as any other that
+// stageToChange refuses.
+function agents(description: Description, stage: Removal): Group {
+  const { track } = trackOf(description, stage.depot, stage.flow);
+  const { at } = stageToChange(track, stage.depot, stage.stage);
+  const group = description.groups.find((g) => g.name === at.group);
+  if (group?.runner !== "herdr") throw new Refusal(`${stage.stage} is not an agent stage, and only an agent stage works beads at once`);
+  return group;
+}
+
+// How many beads an agent stage works at once, which its card shows; none for
+// a stage that is not an agent's, or that a visitor cannot change.
+export function limitOf(description: Description, stage: Removal): number | undefined {
+  try {
+    return agents(description, stage).limit;
+  } catch (err) {
+    if (err instanceof Refusal) return undefined;
+    throw err;
+  }
+}
+
+// The description with an agent stage of a track working that many beads at
+// once: its group's limit, which the day plays by (src/demo.ts) and which the
+// stage's platform shows as bays, one for each. It acts on a stage a visitor
+// added that agents run, and refuses any other: a stage of people or of a
+// script keeps the limit addStage gave it, which changes nothing there. The
+// limit is a whole number from LIMITS[0] to LIMITS[1]. The description given
+// is not changed.
+export function setLimit(description: Description, set: Limiting): Description {
+  const group = agents(description, set);
+  if (!Number.isInteger(set.limit) || set.limit < LIMITS[0] || set.limit > LIMITS[1]) throw new Refusal(`An agent stage works ${LIMITS[0]} to ${LIMITS[1]} beads at once`);
+  return { ...description, groups: description.groups.map((g) => (g === group ? { ...g, limit: set.limit } : g)) };
+}
+
 // A place of the track where a stage can be added: between two neighbouring
 // platforms of its main line.
 export interface Gap {
@@ -448,16 +494,19 @@ export const REACH = 1.8;
 // middle of its straight piece, pieces.ts), and what a page puts a platform at.
 export const middleOf = (p: Platform): Point => ({ x: p.at.x, z: p.front.z });
 
-// Where a platform's piece begins on a placed track's path: the index of its
-// entry, which its exit follows. The path may pass through another platform's
-// entry (a loop's straight, on the grid as every entry is, or a join that
-// ends where the next one's entry is), and only a piece has both points one
-// after the other. A platform that is not on the path comes after those that
-// are.
-function onPath(path: Point[], p: Platform): number {
+// Where a platform's piece begins and ends on its rail: what layout says of a
+// platform on a placed track, as far either side of its middle as its bays make
+// it; else one bay's, PIECE either side.
+const pieceOf = (p: Platform): [Point, Point] => {
   const { x, z } = middleOf(p);
-  const is = (q: Point | undefined, dx: number) => q?.x === x + dx && q.z === z;
-  const at = path.findIndex((q, i) => is(q, -PIECE) && is(path[i + 1], PIECE));
+  return p.piece ?? [{ x: x - PIECE, z }, { x: x + PIECE, z }];
+};
+
+// Where a platform's piece begins on a placed track's path: the index of its
+// entry, which its exit follows (pieces.ts entryOf). A platform that is not on
+// the path comes after those that are.
+function onPath(path: Point[], p: Platform): number {
+  const at = entryOf(path, pieceOf(p));
   return at >= 0 ? at : path.length;
 }
 
@@ -506,21 +555,6 @@ export function gaps(l: Layout): Gap[] {
   return spans(l).map((s) => s.gap);
 }
 
-// How far a point is from a line of points: from the nearest of its segments,
-// or from its one point.
-function apart(way: Point[], at: Point): number {
-  let least = Infinity;
-  for (let i = 0; i < way.length; i++) {
-    const a = way[i]!;
-    const b = way[i + 1] ?? a;
-    const [dx, dz] = [b.x - a.x, b.z - a.z];
-    const length = dx * dx + dz * dz;
-    const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((at.x - a.x) * dx + (at.z - a.z) * dz) / length));
-    least = Math.min(least, Math.hypot(at.x - (a.x + dx * t), at.z - (a.z + dz * t)));
-  }
-  return least;
-}
-
 // The platforms of a layout that a visitor may rename or take off: on each
 // track's main line, those between its first platform and its terminal one,
 // the stages addStage put there. The ends of the track stay as they are, and a
@@ -557,9 +591,37 @@ const EDGE = 1;
 // How far from the spot it is asked for placeNear looks, in steps of the grid.
 const RINGS = 40;
 
-// What `placeAt` needs of a layout for one platform: the middles of the
-// platforms before and after it on its track, whether it is the track's first
-// (its headshunt lies before it), and the board its track is on.
+// The platforms of each track's main line level in a row, in the order of the
+// track, as a page keeps a track until its visitor moves a platform by hand: the
+// first where it stands, and each of the others with its piece beginning where
+// the one before it ends, so that a join between two is one of no length. A
+// piece is as long as its bays make it, and a row makes room for that, which a
+// row of slots a pitch apart does not. The spots are the middles of rails, to be
+// given to `layout` as `placed`; they are on the grid where the first is, since
+// every piece is a whole number of its steps long. A siding stands off the line
+// and has none.
+export function row(l: Layout): Record<string, Point> {
+  const out: Record<string, Point> = {};
+  for (const track of l.tracks) {
+    const line = mainLine(l, track);
+    const first = line[0];
+    if (first === undefined) continue;
+    let end: number | undefined;
+    for (const p of line) {
+      const [near, far] = pieceOf(p);
+      const half = (far.x - near.x) / 2;
+      const x = end === undefined ? middleOf(p).x : end + half;
+      out[p.key] = { x, z: middleOf(first).z };
+      end = x + half;
+    }
+  }
+  return out;
+}
+
+// What `placeAt` needs of a layout for one platform: where the piece of the
+// platform before it on its track ends, and where the piece of the one after it
+// begins (the joins run between them and its own piece), whether it is the
+// track's first (its headshunt lies before it), and the board its track is on.
 interface Around {
   platform: Platform;
   prev?: Point;
@@ -577,26 +639,93 @@ function around(l: Layout, key: string): Around | undefined {
   const i = line.indexOf(platform);
   if (i < 0) return undefined;
   const [before, after] = [line[i - 1], line[i + 1]];
-  return { platform, ...(before ? { prev: middleOf(before) } : {}), ...(after ? { next: middleOf(after) } : {}), first: i === 0, board };
+  return { platform, ...(before ? { prev: pieceOf(before)[1] } : {}), ...(after ? { next: pieceOf(after)[0] } : {}), first: i === 0, board };
 }
 
+// A stretch of the ground, as the x and the z it covers.
+interface Ground {
+  x: [from: number, to: number];
+  z: [from: number, to: number];
+}
+
+const overlap = (a: Ground, b: Ground) => a.x[0] < b.x[1] && b.x[0] < a.x[1] && a.z[0] < b.z[1] && b.z[0] < a.z[1];
+
+// What a platform's slab covers, with its middle at `at`.
+const slabGround = ({ x, z }: Point): Ground => ({ x: [x - PLATFORM_LENGTH / 2, x + PLATFORM_LENGTH / 2], z: [z - PLATFORM_WIDTH / 2, z + PLATFORM_WIDTH / 2] });
+
+// What the bays of a platform that has n cover, past its rail: their straights,
+// where wagons stand, a half step of the grid either side of each. None for a
+// platform with one bay. The rail's own is where its slab is beside.
+function baysGround({ x, z }: Point, n: number): Ground | undefined {
+  return n > 1 ? { x: [x - PIECE, x + PIECE], z: [z - (n - 1) * GRID - GRID / 2, z - GRID / 2] } : undefined;
+}
+
+// Whether a bay's turnout crosses a slab: the sampled curve is the rail laid
+// (pieces.ts), and the slab's ground has half a grid of room for the sleepers.
+function turnoutOverlaps(middle: Point, n: number, slab: Ground): boolean {
+  if (n < 2) return false;
+  const room = GRID / 2;
+  const ground: Ground = {
+    x: [slab.x[0] - room, slab.x[1] + room],
+    z: [slab.z[0] - room, slab.z[1] + room],
+  };
+  const crosses = (a: Point, b: Point): boolean => {
+    let first = 0;
+    let last = 1;
+    const axes: [origin: number, delta: number, min: number, max: number][] = [
+      [a.x, b.x - a.x, ground.x[0], ground.x[1]],
+      [a.z, b.z - a.z, ground.z[0], ground.z[1]],
+    ];
+    for (const [origin, delta, min, max] of axes) {
+      if (delta === 0) {
+        if (origin < min || origin > max) return false;
+        continue;
+      }
+      const from = (min - origin) / delta;
+      const to = (max - origin) / delta;
+      first = Math.max(first, Math.min(from, to));
+      last = Math.min(last, Math.max(from, to));
+      if (first > last) return false;
+    }
+    return true;
+  };
+  return bays(middle, n).some((way) => way.some((point, i) => {
+    const before = way[i - 1];
+    // The horizontal straight has its own clearance check in baysGround.
+    return before !== undefined && point.z !== before.z && crosses(before, point);
+  }));
+}
+
+// How many bays a platform has.
+const bayed = (p: Platform) => p.bays?.length ?? 1;
+
 // Whether the platform in `at` can stand with its rail's middle at a spot: no
-// other slab within MARGIN of its own, the pieces can join it to the platform
-// before and the one after, and its piece and the joins stay on the board, in
-// from its left edge and below its head. A track may cross another and pass
-// under a platform: nothing looks for a way round.
+// other slab within MARGIN of its own, and none over its bays, nor its slab over
+// another's; the pieces can join it to the platform before and the one after,
+// and its piece, its bays and the joins stay on the board, in from its left edge
+// and below its head. Its piece is as long as its bays make it. A track may
+// cross another and pass under a platform: nothing looks for a way round.
 function standsAt(l: Layout, { platform, prev, next, first, board }: Around, middle: Point): boolean {
   const slab = middle.z + PLATFORM_Z;
   if (l.platforms.some((o) => o !== platform && Math.abs(o.at.x - middle.x) < PLATFORM_LENGTH + MARGIN && Math.abs(o.at.z - slab) < PLATFORM_WIDTH + MARGIN)) return false;
-  const entry = { x: middle.x - PIECE, z: middle.z };
-  const exit = { x: middle.x + PIECE, z: middle.z };
-  const [from, to] = [prev && { x: prev.x + PIECE, z: prev.z }, next && { x: next.x - PIECE, z: next.z }];
-  if ((from && !fits(from, entry)) || (to && !fits(exit, to))) return false;
-  // Only what the move changes: this platform's piece, and the joins to its
-  // neighbours. A track left with a fallback straight elsewhere (a stage taken
-  // off) does not keep a platform from moving. The first platform has the
-  // headshunt before its piece, which is part of the track.
-  const way = [entry, exit, ...(first ? [{ x: entry.x - HEADSHUNT, z: entry.z }] : []), ...(from ? join(from, entry)! : []), ...(to ? join(exit, to)! : [])];
+  const [here, mine] = [slabGround({ x: middle.x, z: slab }), baysGround(middle, bayed(platform))];
+  for (const o of l.platforms) {
+    if (o === platform) continue;
+    const theirs = baysGround(middleOf(o), bayed(o));
+    const other = slabGround(o.at);
+    if ((mine && overlap(mine, other)) || turnoutOverlaps(middle, bayed(platform), other)) return false;
+    if ((theirs && overlap(theirs, here)) || turnoutOverlaps(middleOf(o), bayed(o), here)) return false;
+  }
+  const [near, far] = pieceOf(platform);
+  const reach = (far.x - near.x) / 2;
+  const entry = { x: middle.x - reach, z: middle.z };
+  const exit = { x: middle.x + reach, z: middle.z };
+  if ((prev && !fits(prev, entry)) || (next && !fits(exit, next))) return false;
+  // Only what the move changes: this platform's piece and its bays, and the
+  // joins to its neighbours. A track left with a fallback straight elsewhere (a
+  // stage taken off) does not keep a platform from moving. The first platform
+  // has the headshunt before its piece, which is part of the track.
+  const way = [entry, exit, ...(mine ? [{ x: middle.x, z: mine.z[0] }] : []), ...(first ? [{ x: entry.x - HEADSHUNT, z: entry.z }] : []), ...(prev ? join(prev, entry)! : []), ...(next ? join(exit, next)! : [])];
   return way.every((p) => p.x >= board.at.x + EDGE && p.z >= board.at.z + BOARD_HEAD);
 }
 

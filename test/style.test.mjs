@@ -142,14 +142,42 @@ describe("the player bar's style rules", () => {
 
 describe("the sandbox card's style rules", () => {
   test("on a phone or a touch screen the card's buttons, its choice and its fields are 48px tall, and the text of a field is 16px", () => {
-    for (const selector of ["#add .kinds label span", "#add button", "#add select", '#add input[type="text"]']) {
+    for (const selector of ["#add .kinds label span", "#add button", "#add select", '#add input[type="text"]', '#add input[type="number"]']) {
       expect(declared(selector, TOUCH), selector).toMatchObject({ height: "48px" });
     }
     // Under 16px iOS Safari zooms the page when a field takes focus, and a field
     // takes the 14px of the label it stands in unless it says otherwise.
-    for (const selector of ["#add select", '#add input[type="text"]']) {
+    for (const selector of ["#add select", '#add input[type="text"]', '#add input[type="number"]']) {
       expect(declared(selector, TOUCH), selector).toMatchObject({ "font-size": "16px" });
     }
+  });
+
+  test("the number field is the name's field with the same look at rest, over, in focus and refused", () => {
+    for (const state of ["", ":hover", ":focus", '[aria-invalid="true"]']) {
+      const [text, number] = [`#add input[type="text"]${state}`, `#add input[type="number"]${state}`];
+      expect(declared(number), number).not.toEqual({});
+      expect(declared(number), number).toEqual(declared(text));
+    }
+  });
+
+  test("an agent stage's field for how many beads it works at once stands between the name and the ways back, a number with Set beside it, and is left out until a card shows it", () => {
+    const at = (id) => page.indexOf(`id="${id}"`);
+    expect(at("add-help")).toBeGreaterThan(at("add-name"));
+    expect(at("add-limit")).toBeGreaterThan(at("add-help"));
+    expect(at("add-links")).toBeGreaterThan(at("add-limit"));
+    // Hidden until the page shows it, as the ways back are.
+    expect(/<div\b[^>]*\bid="add-limit"[^>]*\bhidden\b/.test(page)).toBe(true);
+    // The field and Set are one row, and the field is described by the help line after the row.
+    const row = /<span class="set">([\s\S]*?)<\/span>\s*<\/label>/.exec(page)?.[1] ?? "";
+    expect(row).toMatch(/<input\b[^>]*\bid="add-at-once"/);
+    expect(row).toMatch(/<button\b[^>]*\bid="add-set"[^>]*\btype="button"/);
+    expect(row.indexOf("add-at-once")).toBeLessThan(row.indexOf("add-set"));
+    expect(page).toContain('aria-describedby="add-at-once-help"');
+    expect(page).toMatch(/<p\b[^>]*\bid="add-at-once-help"[^>]*\baria-live="polite"/);
+    // On the page the field is a row of the field, which takes what room there is, and the button, which keeps its own.
+    expect(declared("#add .set")).toMatchObject({ display: "flex" });
+    expect(declared("#add .set input")).toMatchObject({ flex: "1" });
+    expect(declared("#add .set button")).toMatchObject({ flex: "none" });
   });
 
   test("the ways back on a stage's card, and their list, are left out by the attribute: the rule that hides them comes after the ones that set their display, at the same weight", () => {
@@ -158,7 +186,7 @@ describe("the sandbox card's style rules", () => {
     // rule for it beats theirs only by standing after them.
     const hides = all.find((r) => r.selectors.includes("#add [hidden]"));
     expect(hides?.decls.display).toBe("none");
-    for (const selector of ["#add .links", "#add .linked"]) {
+    for (const selector of ["#add .limit", "#add .links", "#add .linked"]) {
       const shows = all.filter((r) => r.selectors.includes(selector) && "display" in r.decls);
       expect(shows.length, selector).toBeGreaterThan(0);
       for (const rule of shows) expect(all.indexOf(rule) < all.indexOf(hides), selector).toBe(true);

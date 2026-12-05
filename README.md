@@ -50,9 +50,14 @@ or a script runs the new stage, and name it. The day plays again from the start
 and the wagons stop at the new platform. A tap or a click on a platform you
 added opens a card to rename the stage or take it off, or to send wagons back
 from it: choose an earlier stage and name the outcome, and about a third of the
-wagons that reach the stage take it, run back on the return line and go through
+wagons that reach the stage take it, run back along the track and go through
 the stages again. The card lists the ways back a stage has, each with Remove.
-The day plays again on the changed track. The two ends of the track stay as
+An agent stage's card also sets how many beads it works at once, one to eight,
+and a new stage works two: its platform has a bay for each, up to four, a
+straight beside the rail that leaves it by a turnout before the platform and
+joins it again after, so a wagon that is being worked stands in a bay of its
+own, and a count says how many more the stage could work. The day plays again
+on the changed track. The two ends of the track stay as
 they are. A faint grid lies on the ground, and a drag on a platform moves it a
 step of the grid at a time, to the places the track's straights and quarter
 turns can reach: the track lays itself round it, a stage keeps its place when

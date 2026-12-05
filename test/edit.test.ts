@@ -1,17 +1,19 @@
 // What a visitor to the sandbox does to the demo's yard: where a stage can be
 // added (src/edit.ts), the description with one added, renamed or taken off or
-// with a way back from one to an earlier stage, and the day that is played from
-// it again (src/demo.ts).
+// with a way back from one to an earlier stage, or with an agent stage working
+// another number of beads at once, and the day that is played from it again
+// (src/demo.ts).
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { chance, DESCRIPTION, pageAlias, play, START, type Description, type Played } from "../src/demo";
-import { added, addLink, addStage, between, earlier, gaps, HIT, KINDS, linksOf, platformAt, pressed, REACH, Refusal, removeLink, removeStage, renameStage, type Addition, type Gap, type Link, type Mark, type Removal, type Renaming } from "../src/edit";
-import { layout, PLATFORM_LENGTH, PLATFORM_WIDTH, type Platform } from "../src/layout";
+import { added, addLink, addStage, between, earlier, gaps, HIT, KINDS, LIMITS, limitOf, linksOf, platformAt, pressed, REACH, Refusal, removeLink, removeStage, renameStage, row, setLimit, type Addition, type Gap, type Link, type Mark, type Removal, type Renaming } from "../src/edit";
+import { layout, PLATFORM_LENGTH, PLATFORM_WIDTH, PLATFORM_Z, type Platform } from "../src/layout";
 import { state } from "../src/replay";
 import type { Stage } from "../src/yard";
 import { middleOf, placeAt, placeNear } from "../src/edit";
 import type { Point } from "../src/layout";
 import { along, measure } from "../src/motion";
-import { GRID, join, PIECE } from "../src/pieces";
+import { GRID, join, PIECE, snap, stretches } from "../src/pieces";
 
 // The edit the sandbox's first click makes: lint, run by an agent, between new
 // and review on wharf's default track.
@@ -28,6 +30,11 @@ function grown() {
   const three = addStage(two, { ...sandbox, after: "new", before: "lint", kind: "script", name: "scan" });
   return { one, two, three };
 }
+
+// An agent stage starts at two beads at once, which is two bays and a piece of
+// 18: the tests of where a platform can stand in a placed track are of a piece
+// of 12, a stage of one bay, as the stages of people and scripts have.
+const single = (d: Description): Description => setLimit(d, { ...sandbox, stage: "lint", limit: 1 });
 
 const stagesOf = (d: Description, depot: string, flow: string) => d.flows[depot]!.find((f) => f.name === flow)!.stages;
 const planOf = (d: Description, id: string) => d.beads.find((b) => b.id === id)!.plan;
@@ -801,13 +808,96 @@ describe("a way back from a stage of the bare yard's track", () => {
   });
 });
 
+describe("how many beads an agent stage works at once", () => {
+  // lint, run by an agent, and review, run by a person, on the bare track, and
+  // scan, a script's, before them: each has a group of its own with a limit of two.
+  const { three } = grown();
+  const lint = { ...sandbox, stage: "lint" };
+  const limit = (d: Description, name: string) => d.groups.find((g) => g.name === `sandbox-${name}`)!.limit;
+  const others = (d: Description) => d.groups.filter((g) => g.name !== "sandbox-lint");
+
+  test("a stage a visitor added starts at two beads at once, an agent's and a person's and a script's, and only an agent's card has a limit to show", () => {
+    expect(["lint", "review", "scan"].map((name) => limit(three, name))).toEqual([2, 2, 2]);
+    expect(limitOf(three, lint)).toBe(2);
+    expect(limitOf(three, { ...sandbox, stage: "review" })).toBeUndefined();
+    expect(limitOf(three, { ...sandbox, stage: "scan" })).toBeUndefined();
+  });
+
+  test("it sets the limit of the group of an agent stage that was added, the least and the most too, and changes nothing else", () => {
+    const given = JSON.stringify(three);
+    for (const n of [1, 3, 8, ...LIMITS]) {
+      const set = setLimit(three, { ...lint, limit: n });
+      expect(limit(set, "lint")).toBe(n);
+      expect(limitOf(set, lint)).toBe(n);
+      // Its group as it was but for the limit; every other group, and the rest of the description, as they were.
+      expect(set.groups.find((g) => g.name === "sandbox-lint")).toEqual({ ...three.groups.find((g) => g.name === "sandbox-lint"), limit: n });
+      expect(others(set)).toEqual(others(three));
+      expect({ ...set, groups: three.groups }).toEqual(three);
+    }
+    // The description given is not changed.
+    expect(JSON.stringify(three)).toBe(given);
+  });
+
+  test("a limit that is not a whole number from 1 to 8 is refused, and says what is", () => {
+    const rule = /An agent stage works 1 to 8 beads at once/;
+    for (const n of [0, 9, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => setLimit(three, { ...lint, limit: n }), String(n)).toThrow(Refusal);
+      expect(() => setLimit(three, { ...lint, limit: n }), String(n)).toThrow(rule);
+    }
+    expect(LIMITS).toEqual([1, 8]);
+  });
+
+  test("a stage of a person or a script has no limit to set, and a stage that came with the yard or ends the track is refused as any edit refuses it", () => {
+    for (const stage of ["review", "scan"]) {
+      expect(() => setLimit(three, { ...sandbox, stage, limit: 3 }), stage).toThrow(Refusal);
+      expect(() => setLimit(three, { ...sandbox, stage, limit: 3 }), stage).toThrow(/is not an agent stage, and only an agent stage works beads at once/);
+    }
+    // The demo's review is an agent's, and came with the yard.
+    expect(() => setLimit(DESCRIPTION, { depot: "wharf", flow: "default", stage: "review", limit: 3 })).toThrow(/review came with the yard, and only a stage you added can change/);
+    expect(() => setLimit(three, { ...sandbox, stage: "new", limit: 3 })).toThrow(/new begins the track/);
+    expect(() => setLimit(three, { ...sandbox, stage: "merged", limit: 3 })).toThrow(/merged ends the track/);
+    expect(() => setLimit(three, { ...sandbox, stage: "ghost", limit: 3 })).toThrow(/has no stage named ghost/);
+    expect(() => setLimit(three, { depot: "sandbox", flow: "ghost", stage: "lint", limit: 3 })).toThrow(/has no track named ghost/);
+    // Nothing of that stage's card is offered for any of them.
+    for (const stage of ["new", "merged", "ghost"]) expect(limitOf(three, { ...sandbox, stage }), stage).toBeUndefined();
+    expect(limitOf(DESCRIPTION, { depot: "wharf", flow: "default", stage: "review" })).toBeUndefined();
+    expect(limitOf(three, { depot: "sandbox", flow: "ghost", stage: "lint" })).toBeUndefined();
+  });
+
+  test("the day is played by it: no more beads are at the stage's group at once than its limit, and a bigger one has more at once than a smaller", () => {
+    // The most beads the group has a session on at one moment of the day: from
+    // the claim of a bead to its move on from the stage.
+    const busiest = (d: Description) => {
+      const open = new Set<string>();
+      let most = 0;
+      for (const e of play(d, pageAlias).log.events) {
+        if (e.kind === "claimed" && e.data?.group === "sandbox-lint") open.add(e.bead!);
+        if (e.kind === "advanced" && e.data?.from === "lint") open.delete(e.bead!);
+        most = Math.max(most, open.size);
+      }
+      return most;
+    };
+    const [one, two, five] = [1, 2, 5].map((n) => busiest(setLimit(three, { ...lint, limit: n })));
+    expect(one).toBe(1);
+    expect(two).toBe(2);
+    expect(five).toBeGreaterThan(two!);
+    expect(five).toBeLessThanOrEqual(5);
+  });
+
+  test("the card's field takes the range that is set: the markup says the least and the most of LIMITS", () => {
+    const field = /<input\b[^>]*\bid="add-at-once"[^>]*>/.exec(readFileSync("sandbox.html", "utf8"))?.[0] ?? "";
+    const attributes = Object.fromEntries([...field.matchAll(/\b([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    expect(attributes).toMatchObject({ type: "number", min: String(LIMITS[0]), max: String(LIMITS[1]), step: "1" });
+  });
+});
+
 describe("where a stage can be added", () => {
   const played = play(DESCRIPTION, pageAlias);
   const l = layout(played.yard, played.layout);
   const wharf = gaps(l).filter((g) => g.depot === "wharf" && g.flow === "default");
   // The sandbox track with one stage added and its second stage put left and
   // down: the path runs through the platforms in stage order, round a loop.
-  const sandboxed = play(grown().one, pageAlias);
+  const sandboxed = play(single(grown().one), pageAlias);
   const key = (stage: string) => `sandbox/default/${stage}`;
   const put = { [key("new")]: { x: 0, z: 12 }, [key("lint")]: { x: -3, z: 30 }, [key("merged")]: { x: 60, z: 48 } };
   const placed = layout(sandboxed.yard, sandboxed.layout, undefined, {}, [], put);
@@ -946,12 +1036,76 @@ describe("where a stage can be added", () => {
   });
 });
 
+describe("a track in a row of pieces", () => {
+  // What a page puts every platform at until its visitor moves one: the slots, on the grid, and then the row.
+  const slotted = (d: Description) => {
+    const p = play(d, pageAlias);
+    const bare = layout(p.yard, p.layout).platforms.filter((o) => !o.siding);
+    return layout(p.yard, p.layout, undefined, {}, [], Object.fromEntries(bare.map((o) => [o.key, snap(middleOf(o))])));
+  };
+  const key = (stage: string) => `sandbox/default/${stage}`;
+  const stages = ["new", "scan", "lint", "review", "merged"];
+
+  test("the bare track of two platforms is its slots, a pitch of 12 apart, level and on the grid", () => {
+    expect(row(slotted(START))).toEqual({ [key("new")]: { x: 0, z: 12 }, [key("merged")]: { x: 12, z: 12 } });
+  });
+
+  test("each platform's piece begins where the one before it ends: the middles are the halves of two pieces apart, and an agent stage's two bays make room", () => {
+    // scan is a script's, lint an agent's with two bays, review a person's: halves 6, 6, 9, 6, 6.
+    const spots = row(slotted(grown().three));
+    expect(stages.map((s) => spots[key(s)]!.x)).toEqual([0, 12, 27, 42, 54]);
+    expect(stages.map((s) => spots[key(s)]!.z)).toEqual([12, 12, 12, 12, 12]);
+    for (const s of stages) expect(spots[key(s)]!.x % GRID, s).toBe(0);
+    // More bays, more room: the pieces after lint go on by what its piece grew.
+    for (const [limit, half_] of [[1, 6], [3, 12], [4, 15]] as const) {
+      const set = row(slotted(setLimit(grown().three, { ...sandbox, stage: "lint", limit })));
+      expect(stages.map((s) => set[key(s)]!.x), `${limit}`).toEqual([0, 12, 18 + half_, 18 + 2 * half_ + 6, 18 + 2 * half_ + 18]);
+    }
+  });
+
+  test("laid as placed, the row is one straight from the headshunt to the last piece, no platform is off the track, and each stands where the pieces serve it", () => {
+    for (const limit of [1, 2, 4]) {
+      const d = setLimit(grown().three, { ...sandbox, stage: "lint", limit });
+      const p = play(d, pageAlias);
+      const put = row(slotted(d));
+      const l = layout(p.yard, p.layout, undefined, {}, [], put);
+      const [track] = l.tracks;
+      // One straight, with each join of no length: no point twice and no turn.
+      const cut = stretches(track!.path!);
+      expect(cut, `${limit}`).toHaveLength(1);
+      expect(cut[0]!.turn).toBe(false);
+      expect(track!.path!.at(-1)).toEqual({ x: put[key("merged")]!.x + PIECE, z: 12 });
+      // Each platform stands where the pieces serve it, among the others as they are.
+      for (const s of stages) expect(placeAt(l, key(s), put[key(s)]!), `${limit} ${s}`).toEqual(put[key(s)]);
+      // The slabs are clear of each other, as placeAt asks: half of two pieces is more than the slab and its margin.
+      for (const s of stages.slice(1)) {
+        const [a, b] = [stages[stages.indexOf(s) - 1]!, s].map((o) => l.platforms.find((q) => q.stage === o)!);
+        expect(b!.at.x - a!.at.x).toBeGreaterThan(PLATFORM_LENGTH + 1);
+      }
+    }
+  });
+
+  test("it asks nothing of the yard but its layout, and a siding stands off the row", () => {
+    const l = slotted(grown().three);
+    const given = JSON.stringify(l);
+    row(l);
+    expect(JSON.stringify(l)).toBe(given);
+    // The demo's wharf default flow has a siding stage: its platform is no part of the row.
+    const demo = play(DESCRIPTION, pageAlias);
+    const flow = demo.yard.flows.find((f) => f.depot === "wharf")!.flows[0]!;
+    const siding = flow.stages.find((s) => s.human === true && s !== flow.stages[0])!;
+    const rowed = row(layout(demo.yard, demo.layout));
+    expect(rowed[`wharf/default/${flow.stages[0]!.stage}`]).toBeDefined();
+    expect(rowed[`wharf/default/${siding.stage}`]).toBeUndefined();
+  });
+});
+
 describe("where a platform of a placed track can stand", () => {
   // The sandbox's track with two stages added: new, lint, review and merged,
   // each put where an S joins it to the next. lint's entry is 9 below and 9
   // right of new's exit. The tests move one of them, `lint` mostly, and change
   // what stands round it where a case needs it.
-  const played = play(grown().two, pageAlias);
+  const played = play(single(grown().two), pageAlias);
   const key = (stage: string) => `sandbox/default/${stage}`;
   const at = (x: number, z: number): Point => ({ x, z });
   const put = { [key("new")]: at(0, 12), [key("lint")]: at(21, 21), [key("review")]: at(45, 45), [key("merged")]: at(72, 21) };
@@ -1075,5 +1229,77 @@ describe("where a platform of a placed track can stand", () => {
       for (let j = -11; j <= 11; j++) expect(placeAt(tight, key("lint"), at(6 + i * GRID, 12 + j * GRID)), `${i} ${j}`).toBeUndefined();
     }
     expect(placeAt(tight, key("lint"), found)).toEqual(found);
+  });
+
+  // The same track with lint working that many beads at once: a bay each, up to four, and a piece as long as its longest turnout is, 6, 9, 12 or 15 either side.
+  const wide = (limit: number, over: Record<string, Point> = {}) => {
+    const p = play(setLimit(grown().two, { ...sandbox, stage: "lint", limit }), pageAlias);
+    return layout(p.yard, p.layout, undefined, {}, [], { ...put, ...over });
+  };
+  // A platform of another track, which the track's own tests have no need of: with its rail's middle at a spot, and bays if it is given them.
+  const elsewhere = (middle: Point, n = 1): Platform => {
+    const { piece: _piece, bays: _bays, ...bare } = l.platforms[0]!;
+    return { ...bare, key: "quay/default/a", depot: "quay", flow: "default", stage: "a", at: at(middle.x, middle.z + PLATFORM_Z), front: at(middle.x + 2.95, middle.z), ...(n > 1 ? { bays: Array.from({ length: n }, (_, i) => at(middle.x + 2.95, middle.z - i * GRID)) } : {}) };
+  };
+  const among = (on: ReturnType<typeof layout>, ...platforms: Platform[]) => ({ ...on, platforms: [...on.platforms, ...platforms] });
+
+  test("a platform with bays has a longer piece, and the pieces have to join its ends to its neighbours: where a piece of 12 is served an S away from new's exit, one of 24 is not", () => {
+    const three = wide(3);
+    expect(three.platforms.find((p) => p.stage === "lint")!.piece).toEqual([at(9, 21), at(33, 21)]);
+    // new's exit is (6, 12). Entry 15 is 9 right and 9 below it, an S; entry 9 is 3 right of it, none.
+    expect(lint(at(21, 21), l)).toEqual(at(21, 21));
+    expect(lint(at(21, 21), three)).toBeUndefined();
+    // Its entry 9 right and 9 below, and its exit under review's entry for a loop up to it.
+    expect(lint(at(27, 21), three)).toEqual(at(27, 21));
+    // Two bays, a piece of 18: the same entry is 3 short, and the exit 3 short of a loop, so the next step on is the one served.
+    expect(lint(at(27, 21), wide(2))).toBeUndefined();
+    expect(lint(at(30, 21), wide(2))).toEqual(at(30, 21));
+  });
+
+  test("the next platform is joined from the exit of the longer piece", () => {
+    const [one, three] = [l, wide(3)];
+    const review = (to: Point, on: typeof l) => placeAt(on, key("review"), to);
+    // lint's exit is (27, 21) with one bay and (33, 21) with three. An entry 9 right and 9 below the one is review at (42, 30), and for the other it is at (48, 30).
+    expect(review(at(42, 30), one)).toEqual(at(42, 30));
+    expect(review(at(42, 30), three)).toBeUndefined();
+    expect(review(at(48, 30), three)).toEqual(at(48, 30));
+  });
+
+  test("a platform's bays are kept clear of another platform's slab, as its slab is of another's bays", () => {
+    // Another track's slab 2 above lint's rail, over the middle of its bays: it stands clear of lint's own slab, and of one bay.
+    const clear = (x: number) => elsewhere(at(x, 17.6));
+    expect(clear(27).at).toEqual(at(27, 19));
+    expect(lint(at(27, 21), wide(3))).toEqual(at(27, 21));
+    expect(lint(at(27, 21), among(wide(3), clear(27)))).toBeUndefined();
+    expect(lint(at(30, 21), among(wide(2), clear(30)))).toBeUndefined();
+    expect(lint(at(24, 21), among(wide(1), clear(24)))).toEqual(at(24, 21));
+    // A slab can cover the turnout beyond the straight's end, even where it is
+    // clear of the straight and of the platform's own slab.
+    expect(lint(at(27, 21), among(wide(3), elsewhere(at(40.7, 18.5))))).toBeUndefined();
+    // The slab of lint's, in its turn, over the three bays of another's platform that has its middle 4 below the rail of lint's: beside the bays, not on them, it is let be.
+    const bays = elsewhere(at(21, 25), 3);
+    expect(lint(at(21, 21), among(l, bays))).toBeUndefined();
+    // The other platform's turnout reaches under the slab although its straight
+    // ends just beyond it.
+    expect(lint(at(27, 21), among(l, elsewhere(at(37.8, 25.4), 3)))).toBeUndefined();
+    expect(lint(at(21, 21), among(l, elsewhere(at(21, 25))))).toEqual(at(21, 21));
+    expect(lint(at(21, 21), among(l, elsewhere(at(21, 29), 3)))).toEqual(at(21, 21));
+  });
+
+  test("a platform's bays are kept on its board, below its head, whole", () => {
+    // new 3 down: an S 9 below it and 9 right of its exit is at 6, and three bays reach 3.75 above the rail there, into the head.
+    const high = { [key("new")]: at(0, 15) };
+    expect(lint(at(21, 6), wide(1, high))).toEqual(at(21, 6));
+    expect(lint(at(27, 6), wide(3, high))).toBeUndefined();
+  });
+
+  test("a spot for a platform whose piece grew is asked for from where it stands: the nearest the pieces serve", () => {
+    const three = wide(3);
+    // At 21, 21 it was served with a piece of 12 and is not with one of 24. The nearest spot that is served has the entry 9 right of new's exit: 6 steps of the grid on, no further than any other.
+    const found = placeNear(three, key("lint"), at(21, 21))!;
+    expect(found).toEqual(at(27, 21));
+    expect(lint(found, three)).toEqual(found);
+    // A spot it has is the spot it keeps.
+    expect(placeNear(l, key("lint"), at(21, 21))).toEqual(at(21, 21));
   });
 });

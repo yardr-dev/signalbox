@@ -22,9 +22,18 @@
 // A loop or an S may cross another track or pass under a platform: nothing here
 // looks for a way round anything.
 //
+// A platform that works more than one bead at once has bays: straights one step
+// of the grid apart, the platform's own rail the first, each reached and left by
+// a turnout, the S that the points of a siding already are (curve). A bay's
+// turnout shifts it one step and runs two along, and the turnouts of the bays
+// are one scaled by the bay's number, so they nest and never cross. The piece of
+// such a platform is as long as its longest turnout is, more than PIECE either
+// side of its middle (half).
+//
 // Ground, as layout.ts has it: x along the tracks, to the right; z down the
 // page. layout.ts imports this file, so the one thing it takes of layout.ts is
-// the type of a point.
+// the type of a point. The motion.ts that imports layout.ts cannot be imported
+// here either, so what both need, the S-curve, is this file's.
 
 import type { Point } from "./layout";
 
@@ -50,9 +59,39 @@ export const TURN_RADIUS = 4.5;
 // other way: a pitch asked of layout.ts here would not be there yet.
 export const PIECE = 6;
 
+// How far along the track a bay's turnout runs for each bay before it, twice
+// the step of the grid that it shifts the bay by, as the points of a siding run
+// two and a bit for a shift of one and a bit. Not motion.ts's TURNOUT_RUN, which
+// is today's points. Three, so the ends of a piece with bays stay on the grid.
+export const BAY_RUN = 2 * GRID;
+
+// Half the straight under a platform with n bays: PIECE for one, and a bay's
+// run more for each bay past it, since the longest turnout leaves the rail that
+// far before the others.
+export function half(n: number): number {
+  return PIECE + BAY_RUN * (Math.max(1, n) - 1);
+}
+
 // How finely a turn is sampled, in arc: as finely as scene.ts sweeps a curve,
 // so its rails are swept along these very points and a wagon runs along them.
 const SAMPLE = 0.05;
+
+// An S-curve from one straight to another: a cubic bezier with its tangents
+// along x at both ends, sampled every step or so, ends included. The middle
+// sample is the curve's middle exactly. The points of a siding and of the
+// headshunt are this, and so are the turnouts of a platform's bays.
+export function curve(from: Point, to: Point, step = 0.25): Point[] {
+  const mid = (from.x + to.x) / 2;
+  const n = Math.max(2, 2 * Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / (2 * step)));
+  const at = (t: number): Point => {
+    const u = 1 - t;
+    return {
+      x: u * u * u * from.x + 3 * u * u * t * mid + 3 * u * t * t * mid + t * t * t * to.x,
+      z: u * u * u * from.z + 3 * u * u * t * from.z + 3 * u * t * t * to.z + t * t * t * to.z,
+    };
+  };
+  return Array.from({ length: n + 1 }, (_, k) => at(k / n));
+}
 
 // The grid point nearest a point.
 export function snap(p: Point): Point {
@@ -148,22 +187,67 @@ export function join(e: Point, n: Point): Point[] | undefined {
 // The way through platforms, as a track of the main line has it: from the
 // headshunt's left end (`head` long, before the first piece), each platform's
 // piece, and between two the join of one's exit to the next's entry. The
-// platforms are the middles of their rails, in the order of the track. Where
-// the pieces cannot join two, one straight segment does, so a track made
+// platforms are the middles of their rails, in the order of the track, and
+// `halves` is how far each one's piece reaches either side of its middle: PIECE
+// for one it names none for, and half(n) for a platform with n bays. Where the
+// pieces cannot join two, one straight segment does, so a track made
 // impossible is still a line and nothing throws; the page that places the
 // platforms keeps a visitor from making one.
-export function through(middles: Point[], head: number): Point[] {
+export function through(middles: Point[], head: number, halves: number[] = []): Point[] {
   const first = middles[0];
   if (first === undefined) return [];
-  const ways: Point[][] = [[{ x: first.x - PIECE - head, z: first.z }]];
+  const reach = (i: number) => halves[i] ?? PIECE;
+  const ways: Point[][] = [[{ x: first.x - reach(0) - head, z: first.z }]];
   let exit: Point | undefined;
-  for (const m of middles) {
-    const entry = { x: m.x - PIECE, z: m.z };
+  middles.forEach((m, i) => {
+    const entry = { x: m.x - reach(i), z: m.z };
     if (exit !== undefined) ways.push(join(exit, entry) ?? [exit, entry]);
-    exit = { x: m.x + PIECE, z: m.z };
+    exit = { x: m.x + reach(i), z: m.z };
     ways.push([entry, exit]);
-  }
+  });
   return chain(...ways);
+}
+
+// The bays of a platform that has n of them, the rail it stands on, with its
+// rail's middle at `middle`, being the first: one polyline for each of the
+// others, from where its turnout leaves the rail, by the turnout, along its
+// straight, and by the turnout back to the rail. Bay i, for i from 1, runs
+// straight i steps of the grid from the rail, away from the platform's slab,
+// from the middle's x less PIECE to its x more PIECE; its turnout leaves the
+// rail BAY_RUN * i before the straight, and the mirror of it rejoins that far
+// after. Each is the first bay's turnout scaled by i about the straight's left
+// end, so the turnouts nest, and the first begins where the rail's piece does.
+// Sampled as curve is, which is how wagons run on them and scene.ts lays them.
+export function bays(middle: Point, n: number): Point[][] {
+  return Array.from({ length: Math.max(0, n - 1) }, (_, k) => {
+    const i = k + 1;
+    const z = middle.z - i * GRID;
+    const leave = { x: middle.x - PIECE - BAY_RUN * i, z: middle.z };
+    const [from, to] = [{ x: middle.x - PIECE, z }, { x: middle.x + PIECE, z }];
+    const rejoin = { x: middle.x + PIECE + BAY_RUN * i, z: middle.z };
+    return chain(curve(leave, from), [from, to], curve(to, rejoin));
+  });
+}
+
+// Where a platform's piece begins in a placed track's path: the index of its
+// entry, which its exit follows. The path may pass through another platform's
+// entry (a loop's straight, on the grid as every entry is, or a join that ends
+// where the next one's entry is), and only a piece has both points one after
+// the other. -1 for a piece the path does not have.
+export function entryOf(path: Point[], piece: [Point, Point]): number {
+  const [entry, exit] = piece;
+  const is = (q: Point | undefined, p: Point) => q?.x === p.x && q.z === p.z;
+  return path.findIndex((q, i) => is(q, entry) && is(path[i + 1], exit));
+}
+
+// The path of a placed track as a wagon in one of a platform's bays has it: the
+// path up to where the bay's turnout leaves the platform's rail, the bay, and
+// the path on from where it rejoins, the platform's piece being the part of the
+// path that the bay replaces. A bay and a path that have no such piece in
+// common leave the path as it is.
+export function bayed(path: Point[], piece: [Point, Point], bay: Point[]): Point[] {
+  const at = entryOf(path, piece);
+  return at < 0 ? path : chain(path.slice(0, at + 1), bay, path.slice(at + 1));
 }
 
 // A way of a placed track, cut into what is laid separately: straights, which

@@ -10,7 +10,7 @@
   <body class="sandbox">
     <div id="yard"></div>
     <div id="note"></div>
-    <!-- A stage to add to the track: opened by a tap or a click on a plus between two platforms. Opened by one on a platform that was added, it is that stage's card instead: its name, Rename and Remove, and the ways back it has, each with Remove, and one to add: a stage to send wagons back to, and the outcome's name. A sheet along the bottom edge on a narrow window, beside the press on a wide one. -->
+    <!-- A stage to add to the track: opened by a tap or a click on a plus between two platforms. Opened by one on a platform that was added, it is that stage's card instead: its name, Rename and Remove, how many beads an agent stage works at once, and the ways back it has, each with Remove, and one to add: a stage to send wagons back to, and the outcome's name. A sheet along the bottom edge on a narrow window, beside the press on a wide one. -->
     <form id="add" role="dialog" aria-labelledby="add-title" hidden>
       <h2 id="add-title">Add a stage</h2>
       <p id="add-where" class="meta"></p>
@@ -26,6 +26,17 @@
       </label>
       <!-- What a name is, until one is refused: then why, in its place. -->
       <p id="add-help" class="meta" aria-live="polite">Lower case letters, figures and hyphens</p>
+      <!-- Only the card of an agent stage has it: how many beads the stage works at once, which its platform shows as a bay for each, up to four. Set is the card's own, as the ways back's Add is. -->
+      <div id="add-limit" class="limit" hidden>
+        <label class="field">
+          <span>At once</span>
+          <span class="set">
+            <input id="add-at-once" name="limit" type="number" inputmode="numeric" min="1" max="8" step="1" aria-describedby="add-at-once-help" />
+            <button id="add-set" type="button">Set</button>
+          </span>
+        </label>
+        <p id="add-at-once-help" class="meta" aria-live="polite">Beads worked together, 1 to 8</p>
+      </div>
       <!-- Only a card has it. The list is of what the stage has, and is left out while it has none; its Remove buttons are made by the page. The choice is of the stages before this one. -->
       <div id="add-links" class="links" role="group" aria-label="Send back" hidden>
         <ul id="add-linked" class="linked" hidden></ul>

@@ -63,7 +63,12 @@ points cross it the rails only lie over each other. The points are S-curves
 of swept rails, with single sleepers, each turned to the curve's tangent: a
 siding's from the main line into its stub, the headshunt's from the single
 track, where the shunter is parked, out to the return line. A sleeper is
-one box, on a straight as on a curve. It is 0.15 thick and 0.475 from the
+one box, on a straight as on a curve. On a placed track a platform that works
+more than one bead at once has bays, a straight for each beside the rail, away
+from the slab and a step of the grid apart, up to four: each leaves the rail by
+the same S as the points, before the platform, and rejoins it by its mirror
+after, the turnouts nested so that none crosses another, and a count of "+2 bays"
+says how many more it could work. It is 0.15 thick and 0.475 from the
 next along the track, as near as a stretch's length allows, and it wears the
 track's tone, or the return line's. Nobody can tell by the sleepers where a
 straight ends and a curve begins. A straight's rails are the same slate as a
