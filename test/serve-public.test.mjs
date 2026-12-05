@@ -173,15 +173,20 @@ createServer((req, res) => {
 
 // A server in the shape of serve.mjs: the page as bytes (serve, or the
 // built one), each asset from dist or a 404, and the snapshot with a feed
-// of the given sequence numbers. seq names how far the server has read,
+// of the given sequence numbers: an array, or a function of the read (the
+// first is 1) that returns one, for a snapshot that is behind on one read
+// and has caught up on the next. seq names how far the server has read,
 // apart from what it shows (log.seq); left out, the snapshot carries no
 // such field, as before.
 function page(root, seqs, serve = undefined, seq = undefined) {
+  let reads = 0;
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url, "http://page");
     if (pathname === "/api/snapshot") {
+      reads += 1;
+      const feed = typeof seqs === "function" ? seqs(reads) : seqs;
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ log: { ...(seq === undefined ? {} : { seq }), events: seqs.map((seq) => ({ seq })) } }));
+      res.end(JSON.stringify({ log: { ...(seq === undefined ? {} : { seq }), events: feed.map((seq) => ({ seq })) } }));
     } else if (pathname === "/") {
       res.writeHead(200, { "content-type": "text/html" });
       res.end(serve ?? readFileSync(join(root, "dist/index.html")));
@@ -269,11 +274,29 @@ describe("the public page's checks", () => {
   test("fail when the feed is behind the yard", async () => {
     const root = checkout("behind");
     yardr(root, [{ seq: 41 }]);
-    const ran = await run(["--check-only", root], { root, port: await listen(page(root, [40])) });
+    // Both reads answer 40: the check reads once more, and fails only then.
+    const reads = [];
+    const behind = (read) => {
+      reads.push(read);
+      return [40];
+    };
+    const ran = await run(["--check-only", root], { root, port: await listen(page(root, behind)) });
     expect(ran.status).toBe(1);
     expect(ran.stderr).toContain("the feed is behind");
     expect(ran.stderr).toContain("40");
     expect(ran.stderr).toContain("41");
+    // One more read, no loop.
+    expect(reads).toEqual([1, 2]);
+  });
+
+  test("pass when the feed catches up on the second read", async () => {
+    const root = checkout("catches-up");
+    yardr(root, [{ seq: 41 }]);
+    // The snapshot had not yet read what arrived while the check ran.
+    const catchesUp = (read) => (read === 1 ? [40] : [41]);
+    const ran = await run(["--check-only", root], { root, port: await listen(page(root, catchesUp)) });
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(ran.stdout).toContain("feed at 41, yard at 41");
   });
 
   test("pass when the server has read the yard's newest, though its events are older: --depot keeps hidden depots back", async () => {

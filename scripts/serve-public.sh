@@ -274,7 +274,9 @@ done
 # arrive, so a snapshot taken after it holds its newest too, or is behind.
 # The page's newest is the snapshot's log.seq, the yard's newest event shown
 # or not: with --depot the page keeps hidden depots' events back, so the
-# newest shown would read behind on a server that is up to date.
+# newest shown would read behind on a server that is up to date. The snapshot
+# may not yet hold events that arrived while the check ran, so a behind feed
+# gets one more read.
 need yardr
 yardr events -n 1 --json >"$tmp/yard.json" 2>"$tmp/yard.err" || fail "yardr events -n 1: $(head -c 300 "$tmp/yard.err" | tr '\n' ' ')"
 curl -sf --max-time 25 "$at/api/snapshot" -o "$tmp/snapshot.json" || fail "the snapshot did not answer at $at/api/snapshot"
@@ -297,7 +299,13 @@ try {
 yard=$(seq_of "$tmp/yard.json") || fail "yardr events -n 1 answered no JSON"
 feed=$(seq_of "$tmp/snapshot.json") || fail "the snapshot answered no JSON"
 if [ -n "$yard" ] && { [ -z "$feed" ] || [ "$feed" -lt "$yard" ]; }; then
-  fail "the feed is behind: the page's newest event is ${feed:-none}, the yard's is $yard"
+  # Against the same yard's newest: asked again, it may have moved on.
+  sleep 2
+  curl -sf --max-time 25 "$at/api/snapshot" -o "$tmp/snapshot.json" || fail "the snapshot did not answer at $at/api/snapshot"
+  feed=$(seq_of "$tmp/snapshot.json") || fail "the snapshot answered no JSON"
+  if [ -z "$feed" ] || [ "$feed" -lt "$yard" ]; then
+    fail "the feed is behind: the page's newest event is ${feed:-none}, the yard's is $yard"
+  fi
 fi
 
 echo "signalbox: public: $built serves at $at/ ($count assets, feed at ${feed:-none}, yard at ${yard:-none})"
