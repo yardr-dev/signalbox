@@ -1,12 +1,15 @@
 // The plan: a yard as a drawing of its tracks, pure. One line for each flow
-// of each depot, left to right in the order a bead travels it; a column for
-// each stage, the same for every line, so a stage reads down the page; the
-// lines of a depot run together where they land. A stage only a person moves
+// of each depot, left to right in the order a bead travels it; a band for
+// each depot, one under the other, with a column for each of its own stages,
+// the same for every line of it, so a stage reads down the band; the lines
+// of a depot run together where they land, at its base. A depot never runs
+// into another, so no column is another depot's. A stage only a person moves
 // a bead on from is a siding under its line, and a held bead stands there
 // too. A bead is a chip on its line at its stage, the first to come the
 // furthest along.
 //
-// Everything here is read off the yard: the columns from its flows, a
+// Everything here is read off the yard: a band's columns from its depot's
+// flows, a
 // siding by layout.ts's rule, a line's end from its flow's terminal stage.
 // planview.ts draws what this returns, and moves the chips between two of
 // them.
@@ -16,15 +19,20 @@ import type { Bead, Flow, Yard } from "./yard";
 
 // The page's pixels. The first column stands this far in, with room for the
 // chips that queue at a line's start; the last this far from the right edge.
+// A band's first line stands TOP under the band's top, its stages' names
+// HEAD high over it.
 export const LEFT = 262;
 export const RIGHT = 96;
 export const TOP = 78;
+export const HEAD = 34;
 // Between columns, at least: a narrower page scrolls sideways.
 export const COLUMN_MIN = 128;
 // Between a depot's lines, and the more a line with a siding takes.
 export const LINE_PITCH = 84;
 export const SIDING_DROP = 42;
-export const DEPOT_GAP = 26;
+// Between one band's last line and the next band's top.
+export const BAND_FOOT = 44;
+export const DEPOT_GAP = 30;
 // A siding leaves its line this far past the column before it, and its stub
 // is this long.
 export const SIDING_LEAD = 26;
@@ -50,7 +58,7 @@ export type Tone = "work" | "wait" | "held" | "fault" | "stand";
 export type Lamp = "clear" | "stop" | "dark";
 
 export interface Column {
-  // The stage's name; the last column is where the lines land.
+  // The stage's name; the last column is where the depot's lines land.
   stage: string;
   x: number;
   end: boolean;
@@ -115,21 +123,31 @@ export interface More {
   count: number;
 }
 
+// A depot's part of the plan: its name, its columns, and from where to
+// where down the page it lies.
+export interface Band {
+  depot: string;
+  y: number;
+  height: number;
+  columns: Column[];
+}
+
 export interface Plan {
   width: number;
   height: number;
-  columns: Column[];
+  bands: Band[];
   lines: Line[];
   chips: Chip[];
   more: More[];
 }
 
-// The stages of the whole yard in one order, for the columns: each flow's
-// in the order a bead travels them, a stage a flow adds standing after the
-// one before it there. Sidings and the stages a flow ends at are no column.
-export function stages(yard: Yard): string[] {
+// The stages of a depot in one order, for its columns, or of the whole yard
+// without one: each flow's in the order a bead travels them, a stage a flow
+// adds standing after the one before it there. Sidings and the stages a
+// flow ends at are no column.
+export function stages(yard: Yard, depot?: string): string[] {
   const out: string[] = [];
-  for (const { flows } of yard.flows) {
+  for (const { flows } of yard.flows.filter((f) => depot === undefined || f.depot === depot)) {
     for (const flow of flows) {
       let before = -1;
       for (const stage of running(flow)) {
@@ -148,12 +166,15 @@ export function running(flow: Flow): string[] {
   return travelOrder(flow).filter((name) => flow.stages[k.get(name)!]!.terminal !== true && !isSiding(flow, k.get(name)!));
 }
 
-// What the last column is called: the depots' base where they share one,
-// else what a flow ends at where the flows agree, else "landed".
-export function landing(yard: Yard): string {
-  const bases = new Set(yard.depots.map((d) => d.base).filter((b): b is string => b !== undefined));
-  if (bases.size === 1 && yard.depots.every((d) => d.base !== undefined)) return [...bases][0]!;
-  const ends = new Set(yard.flows.flatMap((d) => d.flows.flatMap((f) => f.stages.filter((s) => s.terminal === true).map((s) => s.stage))));
+// What a depot's last column is called, or the yard's without one: the
+// base where its depots share one, else what a flow ends at where the flows
+// agree, else "landed".
+export function landing(yard: Yard, depot?: string): string {
+  const depots = yard.depots.filter((d) => depot === undefined || d.name === depot);
+  const bases = new Set(depots.map((d) => d.base).filter((b): b is string => b !== undefined));
+  if (bases.size === 1 && depots.every((d) => d.base !== undefined)) return [...bases][0]!;
+  const flows = yard.flows.filter((f) => depot === undefined || f.depot === depot);
+  const ends = new Set(flows.flatMap((d) => d.flows.flatMap((f) => f.stages.filter((s) => s.terminal === true).map((s) => s.stage))));
   return ends.size === 1 ? [...ends][0]! : "landed";
 }
 
@@ -187,23 +208,27 @@ function bySince(a: Bead, b: Bead): number {
   return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-// The plan of a yard on a page this wide, with these beads on it.
-export function plan(yard: Yard, beads: readonly Bead[], width: number): Plan {
-  const names = stages(yard);
-  const wide = Math.max(width, LEFT + RIGHT + names.length * COLUMN_MIN);
-  // The last gap is the widest: the lines of a depot curve together in it.
-  const pitch = (wide - LEFT - RIGHT) / (names.length + LAST_GAP - 1);
-  const columns: Column[] = [...names.map((stage, i) => ({ stage, x: Math.round(LEFT + i * pitch), end: false })), { stage: landing(yard), x: Math.round(wide - RIGHT), end: true }];
-  const xOf = new Map(columns.filter((c) => !c.end).map((c) => [c.stage, c.x]));
-  const endX = columns.at(-1)!.x;
-  const joinX = (columns.at(-2)?.x ?? LEFT) + JOIN_RUN;
-
+// The plan of a yard on a page this wide, with these beads on it, or of one
+// depot of it. Each band is as wide as the page, or as its own columns need
+// where that is wider; the plan is as wide as its widest band.
+export function plan(yard: Yard, beads: readonly Bead[], width: number, only?: string): Plan {
+  const bands: Band[] = [];
   const lines: Line[] = [];
   const chips: Chip[] = [];
   const more: More[] = [];
-  let y = TOP;
+  let y = 0;
 
-  for (const depot of yard.depots) {
+  for (const depot of yard.depots.filter((d) => only === undefined || d.name === only)) {
+    const names = stages(yard, depot.name);
+    const wide = Math.max(width, LEFT + RIGHT + names.length * COLUMN_MIN);
+    // The last gap is the widest: the lines of a depot curve together in it.
+    const pitch = (wide - LEFT - RIGHT) / (names.length + LAST_GAP - 1);
+    const columns: Column[] = [...names.map((stage, i) => ({ stage, x: Math.round(LEFT + i * pitch), end: false })), { stage: landing(yard, depot.name), x: Math.round(wide - RIGHT), end: true }];
+    const xOf = new Map(columns.filter((c) => !c.end).map((c) => [c.stage, c.x]));
+    const endX = columns.at(-1)!.x;
+    const joinX = (columns.at(-2)?.x ?? LEFT) + JOIN_RUN;
+    const top = y;
+    y += TOP;
     const flows = yard.flows.find((f) => f.depot === depot.name)?.flows ?? [];
     const here = beads.filter((b) => b.depot === depot.name);
     // The depot's first line that lands: where it is, and at which stage.
@@ -287,10 +312,14 @@ export function plan(yard: Yard, beads: readonly Bead[], width: number): Plan {
       first ??= lands ? { y, at: ends[0]! } : undefined;
       y += LINE_PITCH + SIDING_DROP * Math.max(0, ...sidings.map((s) => Math.round((s.y - y) / SIDING_DROP)));
     });
+    // The band ends under its last line's platforms, or its sidings' words.
+    if (flows.length > 0) y += BAND_FOOT - LINE_PITCH;
+    bands.push({ depot: depot.name, y: top, height: y - top, columns });
     y += DEPOT_GAP;
   }
 
-  return { width: wide, height: y - DEPOT_GAP + 8, columns, lines, chips, more };
+  const full = Math.max(width, ...bands.map((b) => b.columns.at(-1)!.x + RIGHT));
+  return { width: full, height: Math.max(0, y - DEPOT_GAP) + 8, bands, lines, chips, more };
 }
 
 // The flow a bead travels in its depot.

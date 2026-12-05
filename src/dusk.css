@@ -230,6 +230,10 @@ html[data-view] #yard {
   padding-top: 0;
 }
 
+.sheet:has(svg.stages) .filter {
+  padding-top: 14px;
+}
+
 .sheet svg.stages {
   position: sticky;
   top: 0;
@@ -248,6 +252,17 @@ html[data-view] #yard {
 
 .sheet svg.stages + svg.plan {
   margin-top: -34px;
+}
+
+/* A depot's band: its name over its lines, a rule over the next band. */
+.plan .band-name,
+.graph .band-name {
+  fill: var(--ink-100);
+  font-weight: 600;
+}
+
+.plan .band-rule {
+  stroke: var(--dusk-800);
 }
 
 .plan .stage.end {
@@ -430,12 +445,6 @@ html[data-view] #yard {
   stroke-width: 2;
 }
 
-.trace.off,
-.graph .chip.off {
-  opacity: 0.1;
-  pointer-events: none;
-}
-
 .trace:focus {
   outline: none;
 }
@@ -481,7 +490,7 @@ html[data-view] #yard {
   font-size: 12px;
 }
 
-/* The depots, over the graph: one picked, the others step back. */
+/* The depots, over a drawing: all of them, or the one picked alone. */
 .filter {
   position: sticky;
   left: 0;

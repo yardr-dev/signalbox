@@ -1,8 +1,10 @@
 // The graph of a yard's day, pure: time runs to the right, the stages stand
 // one over the other, and every bead is a line through them, as on the
 // graphs a railway draws its timetable with. Where a bead stood, its line
-// runs level; where it moved on, the line steps to the next stage. The row
-// a line ends in at the top is where the beads land.
+// runs level; where it moved on, the line steps to the next stage. Each
+// depot has a band of rows of its own, one under the other on the same
+// hours, as a depot never runs into another: the row at a band's top is
+// where its beads land, its base.
 //
 // It is read off the same window the replay plays (replay.ts): the yard at
 // the window's start, and one step for each event after it. graphview.ts
@@ -13,9 +15,11 @@ import { flowOf, landing, stages, tone, type Tone } from "./plan";
 import { opening, step, world, type YardEvent } from "./replay";
 import type { Bead, Yard } from "./yard";
 
-// A row of the graph: where the beads land, a stage, or a siding.
+// A row of the graph: where a depot's beads land, a stage of it, or a
+// siding of it.
 export interface Row {
   key: string;
+  depot: string;
   label: string;
   kind: "end" | "stage" | "siding";
   // The lines that run in it side by side, at most.
@@ -47,36 +51,41 @@ export interface Graph {
   traces: Trace[];
 }
 
-export const END = "\u0000end";
-const sidingKey = (stage: string) => `siding/${stage}`;
+// A row's key: its depot's, then what it is. No name has a NUL in it.
+export const endOf = (depot: string) => `${depot}\u0000end`;
+const stageKey = (depot: string, stage: string) => `${depot}\u0000stage\u0000${stage}`;
+const sidingKey = (depot: string, stage: string) => `${depot}\u0000siding\u0000${stage}`;
 
-// The rows of a yard, from the top: where the beads land, the stages from
-// the last a bead travels to the first, and the sidings under them.
+// The rows of a yard, a band for each depot, each from the top: where its
+// beads land, its stages from the last a bead travels to the first, and its
+// sidings under them.
 export function rows(yard: Yard): Row[] {
-  const sidings: string[] = [];
-  for (const { flows } of yard.flows) {
-    for (const flow of flows) {
+  return yard.depots.flatMap(({ name: depot }) => {
+    const sidings: string[] = [];
+    for (const flow of yard.flows.find((f) => f.depot === depot)?.flows ?? []) {
       flow.stages.forEach((s, k) => {
         if (isSiding(flow, k) && s.terminal !== true && !sidings.includes(s.stage)) sidings.push(s.stage);
       });
     }
-  }
-  return [
-    { key: END, label: landing(yard), kind: "end", lanes: 1 },
-    ...stages(yard).reverse().map((stage): Row => ({ key: stage, label: stage, kind: "stage", lanes: 1 })),
-    ...sidings.map((stage): Row => ({ key: sidingKey(stage), label: stage, kind: "siding", lanes: 1 })),
-  ];
+    return [
+      { key: endOf(depot), depot, label: landing(yard, depot), kind: "end", lanes: 1 },
+      ...stages(yard, depot)
+        .reverse()
+        .map((stage): Row => ({ key: stageKey(depot, stage), depot, label: stage, kind: "stage", lanes: 1 })),
+      ...sidings.map((stage): Row => ({ key: sidingKey(depot, stage), depot, label: stage, kind: "siding", lanes: 1 })),
+    ];
+  });
 }
 
 // The row a bead stands in: its stage's, or a siding's when its stage is one
 // or it is held.
 function rowOf(yard: Yard, bead: Bead): string {
   const flow = flowOf(yard, bead);
-  if (flow === undefined) return bead.stage;
+  if (flow === undefined) return stageKey(bead.depot, bead.stage);
   const held = bead.hold === true ? holdStage(flow) : undefined;
-  if (held !== undefined) return sidingKey(held);
+  if (held !== undefined) return sidingKey(bead.depot, held);
   const k = flow.stages.findIndex((s) => s.stage === bead.stage);
-  return k >= 0 && isSiding(flow, k) ? sidingKey(bead.stage) : bead.stage;
+  return k >= 0 && isSiding(flow, k) ? sidingKey(bead.depot, bead.stage) : stageKey(bead.depot, bead.stage);
 }
 
 // The graph of a window: the yard, the beads its log names, its events, and

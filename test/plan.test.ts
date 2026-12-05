@@ -80,12 +80,58 @@ describe("the columns", () => {
     expect(landing(mixed)).toBe("merged");
   });
 
-  test("a narrow page keeps its columns apart", () => {
+  test("a narrow page keeps its columns apart, as wide as its widest band", () => {
     const p = plan(demo, demo.beads, 320);
-    expect(p.width).toBe(LEFT + RIGHT + stages(demo).length * COLUMN_MIN);
-    const xs = p.columns.map((c) => c.x);
-    expect(xs).toEqual([...xs].sort((a, b) => a - b));
+    expect(p.width).toBe(Math.max(...demo.depots.map((d) => LEFT + RIGHT + stages(demo, d.name).length * COLUMN_MIN)));
+    for (const band of p.bands) {
+      const xs = band.columns.map((c) => c.x);
+      expect(xs).toEqual([...xs].sort((a, b) => a - b));
+    }
     expect(plan(demo, demo.beads, 1600).width).toBe(1600);
+  });
+
+  test("a depot's last column is its own base, or what its flows end at", () => {
+    const y = yard();
+    expect(landing(y, "wharf")).toBe("main");
+    y.depots[0] = { name: "wharf", kind: "dir" };
+    expect(landing(y, "wharf")).toBe("landed");
+  });
+});
+
+describe("the bands", () => {
+  test("one for each depot, with only the stages of its own flows", () => {
+    const p = plan(demo, demo.beads, 1440);
+    expect(p.bands.map((b) => b.depot)).toEqual(demo.depots.map((d) => d.name));
+    for (const band of p.bands) {
+      expect(band.columns.filter((c) => !c.end).map((c) => c.stage)).toEqual(stages(demo, band.depot));
+      expect(band.columns.at(-1)).toMatchObject({ stage: landing(demo, band.depot), end: true });
+    }
+    // A depot that runs fewer stages than the yard has fewer columns.
+    expect(Math.min(...p.bands.map((b) => b.columns.length))).toBeLessThan(stages(demo).length + 1);
+  });
+
+  test("stand one under the other, each holding its depot's lines, and a line lands in its own band", () => {
+    const p = plan(demo, demo.beads, 1440);
+    p.bands.forEach((band, i) => {
+      const next = p.bands[i + 1];
+      if (next) expect(band.y + band.height).toBeLessThan(next.y);
+      const end = band.columns.at(-1)!.x;
+      for (const l of p.lines.filter((l) => l.depot === band.depot)) {
+        expect(l.y).toBeGreaterThan(band.y);
+        expect(l.y).toBeLessThan(band.y + band.height);
+        if (l.terminus === undefined) expect(l.end.x).toBe(end);
+      }
+    });
+    expect(p.height).toBeGreaterThan(p.bands.at(-1)!.y + p.bands.at(-1)!.height);
+  });
+
+  test("a depot picked is drawn alone, with its own lines and chips", () => {
+    const p = plan(demo, demo.beads, 1440, "wharf");
+    expect(p.bands.map((b) => b.depot)).toEqual(["wharf"]);
+    expect(p.bands[0]!.y).toBe(0);
+    expect(new Set(p.lines.map((l) => l.depot))).toEqual(new Set(["wharf"]));
+    expect(p.chips.every((c) => c.bead.depot === "wharf")).toBe(true);
+    expect(p.chips.length).toBeGreaterThan(0);
   });
 });
 
@@ -95,7 +141,7 @@ describe("the lines", () => {
     expect(p.lines.map((l) => l.label)).toEqual(["depot · wharf", "wharf · pr-review"]);
     const [main, reviews] = p.lines;
     expect(main!.joins).toBeUndefined();
-    expect(main!.end.x).toBe(p.columns.at(-1)!.x);
+    expect(main!.end.x).toBe(p.bands[0]!.columns.at(-1)!.x);
     // It ends at another stage than the depot's line: it stops short.
     expect(reviews!.joins).toBeUndefined();
     expect(reviews!.terminus).toBe("done");

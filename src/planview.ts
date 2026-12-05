@@ -1,12 +1,13 @@
 // Draws a plan (plan.ts) as SVG, and moves its chips from one to the next.
-// What stands still is drawn once for a yard and a width: the columns, the
-// lines with their sleepers, platforms and signals, the sidings. A chip is
-// kept by its bead and runs to where the next plan has it on two springs,
+// What stands still is drawn once for a yard and a width: a band for each
+// depot with its stages' names and columns, the lines with their sleepers,
+// platforms and signals, the sidings. A chip is kept by its bead and runs
+// to where the next plan has it on two springs,
 // one along and one across: a new place only changes where they pull to, so
 // a chip that is sent on mid-run turns from where it is, at any speed of the
 // replay. A reader who asked for less motion sees a chip in its new place.
 
-import { CHIP_H, plan, said, SIDING_STUB, type Chip, type Line, type Plan } from "./plan";
+import { CHIP_H, HEAD, plan, said, SIDING_STUB, type Band, type Chip, type Line, type Plan } from "./plan";
 import { spring, type Sprung } from "./spring";
 import type { How, Page, View } from "./flat";
 import type { State } from "./replay";
@@ -14,9 +15,8 @@ import type { Bead, Yard } from "./yard";
 
 const SVG = "http://www.w3.org/2000/svg";
 
-// How tall the strip of the stages' names is, over the plan's top, and how
-// far over the plan it starts: the sheet's own margin, which it takes over.
-const NAMES = 34;
+// How far over the plan the strip of the stages' names starts: the sheet's
+// own margin, which it takes over. It is HEAD high under that.
 const OVER = 14;
 
 export function svg<K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number> = {}, text?: string): SVGElementTagNameMap[K] {
@@ -24,6 +24,28 @@ export function svg<K extends keyof SVGElementTagNameMap>(name: K, attrs: Record
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+// The depots, as buttons over a drawing: all of them, or one. The one
+// pressed is the one named, or all where none is.
+export function depotButtons(yard: Yard, picked: string | undefined, pick: (depot: string | undefined) => void): HTMLButtonElement[] {
+  return [undefined, ...yard.depots.map((d) => d.name)].map((name) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = name ?? "all depots";
+    b.setAttribute("aria-pressed", String(picked === name));
+    b.addEventListener("click", () => {
+      for (const other of b.parentElement?.children ?? []) other.setAttribute("aria-pressed", String(other === b));
+      pick(name);
+    });
+    return b;
+  });
+}
+
+// A band's head: its depot's name over the lines' names, its stages' names
+// over its columns, at a height in the drawing.
+function head(b: Band, y: number): SVGElement[] {
+  return [svg("text", { x: 20, y: y + 22, class: "band-name" }, b.depot), ...b.columns.map((c) => svg("text", { x: c.x, y: y + 22, class: c.end ? "stage end" : "stage" }, c.stage))];
 }
 
 // A chip on the page: its element, and the two springs it rides.
@@ -66,18 +88,49 @@ export class PlanView implements View {
   // The lamps and the sidings by their keys: a state changes their class.
   private readonly lamps = new Map<string, SVGElement>();
   private readonly sidings = new Map<string, SVGElement>();
+  private readonly filter = document.createElement("div");
+  private depot: string | undefined;
+  private bands: Band[] = [];
+  // The band whose names the strip shows, by its depot.
+  private heading: string | undefined;
   private drawn = "";
+  private last: State | undefined;
 
   constructor(private readonly page: Page) {
+    this.filter.className = "filter";
     this.root.append(this.still, this.sparks, this.counts, this.riders);
-    page.sheet.append(this.names, this.root);
-    // The strip is part of the drawing until the plan is scrolled under it.
-    page.sheet.addEventListener("scroll", () => this.names.classList.toggle("over", page.sheet.scrollTop > 0), { passive: true });
+    page.sheet.append(this.filter, this.names, this.root);
+    page.sheet.addEventListener("scroll", () => this.strip(), { passive: true });
+  }
+
+  // Each band's names are part of the drawing until the plan is scrolled
+  // under the strip: then the strip shows the names of the band it is in.
+  private strip() {
+    // Every box is read before anything is written: a scroll lays out once.
+    const strip = this.names.getBoundingClientRect();
+    const sheet = this.page.sheet.getBoundingClientRect();
+    const plan = this.root.getBoundingClientRect();
+    // Over the plan once it stands at the sheet's top, held there.
+    const over = this.page.sheet.scrollTop > 0 && strip.top - sheet.top < 1;
+    // The last band whose head has gone under the strip.
+    let band: Band | undefined;
+    if (over) for (const b of this.bands) if (b.y + HEAD <= strip.bottom - plan.top + 1) band = b;
+    this.names.classList.toggle("over", over);
+    if (band?.depot === this.heading) return;
+    this.heading = band?.depot;
+    this.names.replaceChildren(...(band ? head(band, OVER) : []));
   }
 
   lay(yard: Yard) {
     this.yard = yard;
     this.drawn = "";
+    if (this.depot !== undefined && !yard.depots.some((d) => d.name === this.depot)) this.depot = undefined;
+    this.filter.replaceChildren(
+      ...depotButtons(yard, this.depot, (depot) => {
+        this.depot = depot;
+        if (this.last) this.show(this.last, { tween: false });
+      }),
+    );
   }
 
   log() {
@@ -89,13 +142,19 @@ export class PlanView implements View {
     this.root.setAttribute("height", String(p.height));
     this.root.setAttribute("viewBox", `0 0 ${p.width} ${p.height}`);
     this.names.setAttribute("width", String(p.width));
-    this.names.setAttribute("height", String(OVER + NAMES));
-    this.names.setAttribute("viewBox", `0 0 ${p.width} ${OVER + NAMES}`);
-    this.names.replaceChildren(...p.columns.map((c) => svg("text", { x: c.x, y: OVER + 22, class: c.end ? "stage end" : "stage" }, c.stage)));
+    this.names.setAttribute("height", String(OVER + HEAD));
+    this.names.setAttribute("viewBox", `0 0 ${p.width} ${OVER + HEAD}`);
+    this.bands = p.bands;
+    this.heading = undefined;
+    this.names.replaceChildren();
     this.lamps.clear();
     this.sidings.clear();
     const out: SVGElement[] = [];
-    for (const c of p.columns) out.push(svg("line", { x1: c.x, y1: NAMES, x2: c.x, y2: p.height - 6, class: "column" }));
+    p.bands.forEach((b, i) => {
+      if (i > 0) out.push(svg("line", { x1: 0, y1: b.y, x2: p.width, y2: b.y, class: "band-rule" }));
+      out.push(...head(b, b.y));
+      for (const c of b.columns) out.push(svg("line", { x1: c.x, y1: b.y + HEAD, x2: c.x, y2: b.y + b.height, class: "column" }));
+    });
     // The lines that run into another first: the one they join lies over.
     for (const l of [...p.lines].sort((a, b) => Number(b.joins !== undefined) - Number(a.joins !== undefined))) {
       out.push(svg("line", { x1: l.from + 8, y1: l.y, x2: l.to - 4, y2: l.y, class: "sleepers" }));
@@ -172,11 +231,13 @@ export class PlanView implements View {
 
   show(state: State, how: How) {
     if (!this.yard) return;
-    const p = plan(this.yard, state.beads, this.page.sheet.clientWidth);
-    const key = JSON.stringify([p.width, p.height, p.columns, p.lines.map((l) => [l.key, l.y, l.from, l.to, l.joins, l.stations.map((s) => [s.stage, s.x]), l.sidings.map((s) => [s.stage, s.x, s.y])])]);
+    this.last = state;
+    const p = plan(this.yard, state.beads, this.page.sheet.clientWidth, this.depot);
+    const key = JSON.stringify([p.width, p.height, p.bands, p.lines.map((l) => [l.key, l.y, l.from, l.to, l.joins, l.stations.map((s) => [s.stage, s.x]), l.sidings.map((s) => [s.stage, s.x, s.y])])]);
     if (key !== this.drawn) {
       this.draw(p);
       this.drawn = key;
+      this.strip();
     }
     const moving = how.tween && !this.page.calm();
 

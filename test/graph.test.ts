@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import events from "../public/events.json";
 import snapshot from "../public/yard.json";
-import { END, graph, rows, rule, spanAt } from "../src/graph";
+import { endOf, graph, rows, rule, spanAt } from "../src/graph";
 import { traceLabel } from "../src/graphview";
+import { landing, stages } from "../src/plan";
 import { state, type Log } from "../src/replay";
 import type { Yard } from "../src/yard";
 
@@ -12,14 +13,33 @@ const cast = [...log.beads, ...yard.beads];
 const g = graph(yard, cast, log.events);
 
 describe("the rows", () => {
-  test("where the beads land, the stages from the last to the first, then the sidings", () => {
+  test("a band for each depot, in the yard's order", () => {
     const table = rows(yard);
-    expect(table[0]).toMatchObject({ key: END, label: "main", kind: "end" });
-    const names = table.filter((r) => r.kind === "stage").map((r) => r.label);
-    expect(names.at(-1)).toBe("backlog");
-    expect(names.indexOf("approved")).toBeLessThan(names.indexOf("review"));
-    expect(table.filter((r) => r.kind === "siding").map((r) => r.label)).toEqual(["decide"]);
-    expect(table.at(-1)!.kind).toBe("siding");
+    const order = table.map((r) => r.depot).filter((d, i, all) => all.indexOf(d) === i);
+    expect(order).toEqual(yard.depots.map((d) => d.name));
+    // A band is whole: no depot's rows stand among another's.
+    expect(table.map((r) => r.depot).filter((d, i, all) => i === 0 || all[i - 1] !== d)).toEqual(order);
+  });
+
+  test("each band: where its beads land, its own stages from the last to the first, then its sidings", () => {
+    const table = rows(yard);
+    for (const { name } of yard.depots) {
+      const band = table.filter((r) => r.depot === name);
+      expect(band[0]).toMatchObject({ key: endOf(name), label: landing(yard, name), kind: "end" });
+      expect(band.filter((r) => r.kind === "stage").map((r) => r.label)).toEqual(stages(yard, name).reverse());
+      const kinds = band.map((r) => r.kind);
+      expect(kinds.lastIndexOf("stage")).toBeLessThan(kinds.indexOf("siding") === -1 ? Infinity : kinds.indexOf("siding"));
+    }
+    const wharf = table.filter((r) => r.depot === "wharf");
+    expect(wharf.filter((r) => r.kind === "siding").map((r) => r.label)).toEqual(["decide"]);
+    expect(wharf.at(-1)!.kind).toBe("siding");
+  });
+
+  test("a stage two depots both have is a row in each", () => {
+    const table = rows(yard);
+    const review = table.filter((r) => r.label === "review");
+    expect(review.length).toBeGreaterThan(1);
+    expect(new Set(review.map((r) => r.key)).size).toBe(review.length);
   });
 });
 
@@ -65,10 +85,16 @@ describe("the demo's day", () => {
     }
   });
 
+  test("a bead stands only in rows of its own depot", () => {
+    const depotOf = new Map(g.rows.map((r) => [r.key, r.depot]));
+    for (const t of g.traces) for (const span of t.spans) expect(depotOf.get(span.row)).toBe(t.bead.depot);
+  });
+
   test("a bead that waits on a person, or is held, stands in the siding's row", () => {
     const waited = g.traces.flatMap((t) => t.spans).filter((s) => s.tone === "wait" || s.tone === "held");
     expect(waited.length).toBeGreaterThan(0);
-    for (const span of waited) expect(span.row).toBe("siding/decide");
+    const sidings = new Set(g.rows.filter((r) => r.kind === "siding").map((r) => r.key));
+    for (const span of waited) expect(sidings.has(span.row)).toBe(true);
   });
 
   test("no two beads share a lane of a row at one time, and a row has its lanes", () => {

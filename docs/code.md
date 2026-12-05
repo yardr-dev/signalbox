@@ -323,13 +323,17 @@
   (`View`) is told the yard (`lay`), the window's events (`log`), a state
   and how to come to it (`show`: moved to, or put there after a scrub), and
   every frame (`frame`).
-- `src/plan.ts` is the plan, pure: `plan(yard, beads, width)`. The columns
-  are the stages of the whole yard in one order (`stages`): each flow's in
-  the order a bead travels them, a stage a flow adds after the one before
-  it there. A line is a flow of a depot. A depot's first line runs to the
-  last column, which is the depots' base where they share one; a flow that
-  ends at the same stage runs into that line, and one that ends at another
-  stops short at a buffer and says where. A siding is `layout.ts`'s
+- `src/plan.ts` is the plan, pure: `plan(yard, beads, width, depot?)`. Each
+  depot is a band (`Band`), one under the other, as a depot never runs into
+  another. A band's columns are its own depot's stages in one order
+  (`stages(yard, depot)`): each flow's in the order a bead travels them, a
+  stage a flow adds after the one before it there. A band is as wide as the
+  page, or as its columns need where that is wider; the plan is as wide as
+  its widest band. Given a depot, the plan is that depot's band alone. A
+  line is a flow of a depot. A depot's first line runs to its band's last
+  column, the depot's base (`landing(yard, depot)`); a flow that ends at the
+  same stage runs into that line, and one that ends at another stops short
+  at a buffer and says where. A siding is `layout.ts`'s
   (`isSiding`): it hangs under its line, past the stage before it, and a
   held bead stands there (`holdStage`). A chip is a bead on its line, the
   oldest at a stage the furthest along; what has no room is a count behind
@@ -337,7 +341,10 @@
   session at work, or standing: people's groups are no session at work. A
   signal stands at a stage a machine works. `tally` counts the tones for
   the head, and `said` is the tip.
-- `src/planview.ts` draws a plan as SVG. What stands still is drawn once
+- `src/planview.ts` draws a plan as SVG, each band under its depot's name
+  and its stages' names. Scrolled down, the strip at the sheet's top shows
+  the names of the band it is over. The depots over the plan draw one alone
+  (`depotButtons`, which the graph has too). What stands still is drawn once
   for a yard and a width; a chip is kept by its bead and rides two springs
   to where the next plan has it, so one that is sent on mid-run turns from
   where it is. A bead that lands runs out along its line and goes at the
@@ -346,15 +353,17 @@
 - `src/graph.ts` is the graph of the day, pure: `graph(yard, cast, events)`
   runs `src/replay.ts`'s reducer over the window once and keeps, by bead,
   where it stood from when to when and in which tone (`Span`). The rows are
-  where the beads land, the stages from the last to the first, and the
-  sidings. A bead keeps a lane of its row while it stands there, the first
+  a band for each depot, each where its beads land (its base), its own
+  stages from the last to the first, and its sidings; a row's key is its
+  depot's and its stage's, so two depots' "review" are two rows. A bead keeps a lane of its row while it stands there, the first
   that is free when it comes. `rule` is the step the hours are ruled in.
 - `src/graphview.ts` draws a graph as SVG: every bead's line, level where
   it stood and stepping where it moved, thicker in its tone where it is not
   just standing, a dot on the top rail where it landed. The clock is a line
   down the page, the open beads' chips ride it, and what it has not reached
   lies under a veil. A drag across the graph seeks the replay; a click on a
-  line opens its bead. The depots over it step the other depots' lines back.
+  line opens its bead. Every band is on the same hours, under its depot's
+  name. The depots over it draw one depot's band alone.
   A window that grows, on the live page, is drawn again every two seconds.
 - `src/spring.ts` is the spring a chip rides: critically damped, stepped in
   120ths of a second, at rest when it is at its place.
