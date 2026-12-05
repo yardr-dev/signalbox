@@ -122,6 +122,10 @@ export interface Bead {
   // When it last moved to another stage, where that is known: a bead that
   // never moved, or moved before the window of the log, has none.
   moved_at?: string;
+  // The bay it holds at its stage, set by the replay (src/replay.ts) so a wagon
+  // stays in the bay it took while it stays at the stage. A snapshot has none,
+  // and neither has a bead waiting for a bay: it stands where the layout puts it.
+  bay?: number;
 }
 
 // A blocks edge between two beads: from must close before to is ready, so to

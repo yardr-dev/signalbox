@@ -33,6 +33,8 @@ const run = (events: YardEvent[], from: State = start) => events.reduce((s, e) =
 const at = (s: State, id: string) => s.beads.find((b) => b.id === id);
 // Where the picture has a bead: the platform of its wagon.
 const platform = (s: State, id: string) => layout({ ...one, beads: s.beads }).vehicles.find((v) => v.key === id)?.platform;
+// The beads as yard.json lists them: a state's have the bay they hold besides, which only the replay gives.
+const listed = (beads: Bead[]): Bead[] => beads.map(({ bay: _bay, ...rest }) => rest);
 
 describe("the reducer", () => {
   test("a created bead is a wagon at its flow's first platform, behind what stands there", () => {
@@ -366,7 +368,7 @@ describe("the window's start, read off the window", () => {
     const window: Log = { ...cast, beads: [], events: [made, event("hook")] };
     expect(at(opening(now, window), "sextant-c")).toBeUndefined();
     expect(at(state(now, window, 1), "sextant-c")).toMatchObject({ stage: "new" });
-    expect(state(now, window).beads).toEqual(now.beads);
+    expect(listed(state(now, window).beads)).toEqual(now.beads);
     // The player, as the page runs it: at the window's end, and following.
     const player = new Player(now, window);
     player.seek(player.to);
@@ -378,11 +380,11 @@ describe("the window's start, read off the window", () => {
     const later: Yard = { ...yard, beads: [bead("sextant-c", { stage: "review", moved_at: on.at })] };
     const longer: Log = { ...window, events: [made, on] };
     expect(at(state(later, longer, 1), "sextant-c")).toMatchObject({ stage: "new" });
-    expect(state(later, longer).beads).toEqual(later.beads);
+    expect(listed(state(later, longer).beads)).toEqual(later.beads);
     // What the event says of the past stands over both.
     const said: Log = { ...window, events: [{ ...made, data: { stage: "backlog" } }, { ...on, data: { from: "backlog", to: "review" } }] };
     expect(at(state(later, said, 1), "sextant-c")).toMatchObject({ stage: "backlog" });
-    expect(state(later, said).beads).toEqual(later.beads);
+    expect(listed(state(later, said).beads)).toEqual(later.beads);
   });
 
   test("state(snapshot, events[0..n]) walks the window to the snapshot", () => {
@@ -390,6 +392,105 @@ describe("the window's start, read off the window", () => {
     expect(at(state(end, day, 3), "sextant-b")!.stage).toBe("new");
     expect(at(state(end, day, 4), "sextant-b")).toBeUndefined();
     expect(state(end, day).beads.map((b) => [b.id, b.stage]).sort()).toEqual(end.beads.map((b) => [b.id, b.stage]).sort());
+  });
+});
+
+describe("the bay a wagon keeps while it stays at its stage", () => {
+  // The demo yard with its builders at a limit of two, so sextant's new has two
+  // bays, and no person's stage in its flow, so a page can place its platforms
+  // and they are drawn. Six beads are made in the window, oldest first; the
+  // cast knows them by the stage they end at.
+  const two: Yard = {
+    ...yard,
+    groups: yard.groups.map((g) => (g.name === "wharf-builders" ? { ...g, limit: 2 } : g)),
+    flows: yard.flows.map((f) => (f.depot === "sextant" ? { ...f, flows: f.flows.map((fl) => ({ ...fl, stages: fl.stages.filter((s) => s.stage !== "decide") })) } : f)),
+    beads: [],
+  };
+  const put = Object.fromEntries(["backlog", "new", "review", "approved", "merged"].map((stage, i) => [`sextant/default/${stage}`, { x: 48 * i, z: 12 }]));
+  const made: Bead[] = "abcdef".split("").map((x, i) => bead(`sextant-${x}`, { stage: "merged", created_at: `2099-01-01T00:00:0${i}Z` }));
+  // Each bead's stage and bay, a dash for one that waits on the rail.
+  const held = (s: State) => Object.fromEntries(s.beads.map((b) => [b.id.slice(-1), `${b.stage} ${b.bay ?? "-"}`]));
+  const drawn = (beads: Bead[]) => layout({ ...two, beads }, {}, undefined, {}, [], put);
+
+  // After each event, where each bead stands.
+  const days: [YardEvent, Record<string, string>][] = [
+    [event("created", "sextant-a", { stage: "new" }), { a: "new 0" }],
+    [event("created", "sextant-b", { stage: "new" }), { a: "new 0", b: "new 1" }],
+    // The first leaves; the second stays in its bay, and bay 0 is free.
+    [event("advanced", "sextant-a", { from: "new", to: "review" }), { a: "review 0", b: "new 1" }],
+    // A bead that comes takes the lowest bay no one holds.
+    [event("created", "sextant-c", { stage: "new" }), { a: "review 0", b: "new 1", c: "new 0" }],
+    // Three at two bays: the third waits on the rail.
+    [event("created", "sextant-d", { stage: "new" }), { a: "review 0", b: "new 1", c: "new 0", d: "new -" }],
+    // One leaves, and the one waiting takes its bay. It takes the lowest free at review, not the bay it held at new.
+    [event("advanced", "sextant-c", { from: "new", to: "review" }), { a: "review 0", b: "new 1", c: "review 1", d: "new 0" }],
+    [event("created", "sextant-e", { stage: "new" }), { a: "review 0", b: "new 1", c: "review 1", d: "new 0", e: "new -" }],
+    [event("created", "sextant-f", { stage: "new" }), { a: "review 0", b: "new 1", c: "review 1", d: "new 0", e: "new -", f: "new -" }],
+    // A session on the later of two waiting wagons puts it ahead of no one: no bay changes hands.
+    [event("claimed", "sextant-f", { group: "wharf-builders", session: "s1" }), { a: "review 0", b: "new 1", c: "review 1", d: "new 0", e: "new -", f: "new -" }],
+    // Until a bay is freed: of those waiting, the session at work takes it, then the oldest.
+    [event("advanced", "sextant-b", { from: "new", to: "review" }), { a: "review 0", b: "review 2", c: "review 1", d: "new 0", e: "new -", f: "new 1" }],
+    // A close frees a bay as an advance does.
+    [event("closed", "sextant-d"), { a: "review 0", b: "review 2", c: "review 1", e: "new 0", f: "new 1" }],
+  ];
+  const log: Log = { taken_at: yard.taken_at, beads: made, events: days.map(([e]) => e) };
+  const w2 = world(two, log);
+  const stepped = days.reduce<State[]>((all, [e]) => [...all, step(all.at(-1)!, e, w2)], [state(two, log, 0)]);
+
+  test("a bead takes the lowest free bay when it comes, keeps it until it leaves, and a waiting one takes the bay freed, a session at work first", () => {
+    expect(held(stepped[0]!)).toEqual({});
+    days.forEach(([e, bays], i) => expect(held(stepped[i + 1]!), line(e)).toEqual(bays));
+  });
+
+  test("beads of two flows of one depot that share a stage's name do not share its bays: each flow's platform has its own", () => {
+    // wharf's default flow and its train flow both have review, at the reviewers, who have three bays.
+    const kinds: Log = { taken_at: yard.taken_at, beads: [bead("wharf-a", { depot: "wharf", stage: "merged" }), bead("wharf-t", { depot: "wharf", type: "train", stage: "merged" })], events: [event("created", "wharf-a", { stage: "review" }), event("created", "wharf-t", { stage: "review" })] };
+    expect(held(state({ ...yard, beads: [] }, kinds))).toEqual({ a: "review 0", t: "review 0" });
+  });
+
+  test("a wagon is where it was when another leaves its stage, and the bay left stays free until a wagon comes into it", () => {
+    const front = (l: ReturnType<typeof layout>) => l.platforms.find((p) => p.key === "sextant/default/new")!.bays!;
+    const at = (n: number, id: string) => drawn(stepped[n]!.beads).vehicles.find((v) => v.key === id)?.at;
+    const [bay0, bay1] = front(drawn(stepped[2]!.beads));
+    expect(at(2, "sextant-a")).toEqual(bay0);
+    expect(at(2, "sextant-b")).toEqual(bay1);
+    // a has left: b has not moved, and no wagon stands in the first bay.
+    expect(at(3, "sextant-b")).toEqual(bay1);
+    expect(drawn(stepped[3]!.beads).vehicles.filter((v) => v.platform === "sextant/default/new").map((v) => v.at)).toEqual([bay1]);
+    // c comes into it.
+    expect(at(4, "sextant-c")).toEqual(bay0);
+    expect(at(4, "sextant-b")).toEqual(bay1);
+  });
+
+  test("any moment of the window has the bays that stepping to it gives, scrubbed forwards or back", () => {
+    for (let n = 0; n <= days.length; n++) expect(held(state(two, log, n)), `${n}`).toEqual(held(stepped[n]!));
+    const player = new Player(two, log);
+    const times = log.events.map((e) => Date.parse(e.at));
+    // The window's first event is where the clock starts, so n counts from 1.
+    for (const n of [...times.keys()].map((i) => i + 1).concat([...times.keys()].map((i) => i + 1).reverse())) {
+      player.seek(times[n - 1]!);
+      expect(held(player.state), `seek to ${n}`).toEqual(held(stepped[n]!));
+    }
+  });
+
+  test("the beads at the window's start take their platform's bays in the order of slots, a session at work first: the first picture is the snapshot's", () => {
+    const standing: Yard = {
+      ...two,
+      beads: [
+        bead("sextant-a", { stage: "new", created_at: "2099-01-01T00:00:01Z" }),
+        bead("sextant-b", { stage: "new", created_at: "2099-01-01T00:00:02Z" }),
+        bead("sextant-c", { stage: "new", group: "wharf-builders", working: true, created_at: "2099-01-01T00:00:03Z" }),
+        // A platform with one bay has none to keep.
+        bead("sextant-d", { stage: "backlog", created_at: "2099-01-01T00:00:04Z" }),
+      ],
+    };
+    const quiet: Log = { taken_at: yard.taken_at, beads: [], events: [event("hook")] };
+    const s = opening(standing, quiet);
+    expect(held(s)).toEqual({ a: "new 1", b: "new -", c: "new 0", d: "backlog -" });
+    const where = (beads: Bead[]) => drawn(beads).vehicles.map((v) => [v.key, v.at]);
+    expect(where(s.beads)).toEqual(where(standing.beads));
+    // The snapshot, as a page draws it, still has none.
+    expect(standing.beads.some((b) => b.bay !== undefined)).toBe(false);
   });
 });
 

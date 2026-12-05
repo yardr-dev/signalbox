@@ -11,8 +11,8 @@
 // stands at the stage its first advance left. So nothing runs backwards, and
 // the one thing the snapshot adds is the beads that closed in the window.
 
-import { flowIndex, seats, shedGroups, shedKey, shedKind, type Gate } from "./layout";
-import type { Bead, Edge, Yard } from "./yard";
+import { bayCount, flowIndex, forSlots, seats, shedGroups, shedKey, shedKind, type Gate } from "./layout";
+import type { Bead, Edge, Group, Yard } from "./yard";
 
 export interface YardEvent {
   seq: number;
@@ -93,6 +93,18 @@ export interface World {
   // runner is worked, and so is one of a group the yard does not list, or of
   // none.
   working(group: string | undefined): boolean;
+  // The key of the platform a bead stands at when it is at a stage, as
+  // layout.ts keys it: its depot, its flow, the stage. Beads of one platform
+  // share its bays.
+  platform(bead: Bead, stage: string): string;
+  // How many bays that platform has, as layout.ts counts them by the limit of
+  // the stage's group, and none where it is the rail alone (Platform.bays is
+  // none too). A page draws bays on a placed track only, and layout ignores a
+  // bead's bay elsewhere.
+  bays(bead: Bead, stage: string): number;
+  // The beads of one platform in the order they take its slots: a session at
+  // work first, then the oldest, as layout.ts stands them.
+  order(beads: Bead[]): Bead[];
 }
 
 export function world(yard: Yard, log: Log): World {
@@ -101,6 +113,7 @@ export function world(yard: Yard, log: Log): World {
     return flows[flowIndex(flows, bead.type)];
   };
   const scripts = (group: string) => shedKind(yard.groups.find((g) => g.name === group)) === "works";
+  const groups = new Map<string, Group>(yard.groups.map((g) => [g.name, g]));
   // By bead the window moves, the stage its first advance left, where one
   // says: what opening reads for a bead from before the window.
   const left = new Map<string, string | undefined>();
@@ -125,6 +138,12 @@ export function world(yard: Yard, log: Log): World {
       return group !== undefined && routed.includes(group) && scripts(group) ? shedKey(bead.depot, at.name, stage, group) : undefined;
     },
     working: (group) => yard.groups.find((g) => g.name === group)?.runner !== "manual",
+    platform: (bead, stage) => `${bead.depot}/${flow(bead)?.name ?? ""}/${stage}`,
+    bays: (bead, stage) => {
+      const n = bayCount(yard, bead.depot, flow(bead)?.name ?? "", stage);
+      return n > 1 ? n : 0;
+    },
+    order: (beads) => forSlots(groups, beads),
   };
 }
 
@@ -296,7 +315,42 @@ function without<V>(record: Record<string, V>, key: string): Record<string, V> {
 // the event changes nothing: an unknown kind, a bead the snapshot does not
 // know, an end of a session that is not the one at work.
 export function step(state: State, event: YardEvent, w: World): State {
-  return gated(moved(state, event, w), event, w);
+  return gated(seated(state, moved(state, event, w), event.bead, w), event, w);
+}
+
+// The lowest bay of a platform that none of the beads holds, if it has one.
+function freeBay(beads: Bead[], bays: number): number | undefined {
+  return Array.from({ length: bays }, (_, i) => i).find((i) => !beads.some((b) => b.bay === i));
+}
+
+// The bays after an event. Layout.ts is of one moment, so a bay is chosen
+// here, in the state, which reads the same at any clock, scrubbed either way.
+// A bead keeps the bay it took for as long as it stays at its stage. The one
+// it leaves is taken by the first bead left waiting there, in the order of
+// slots, and a bead that arrives takes the lowest bay none holds, else it
+// waits on the rail until one is freed. Only a bead that left a platform or
+// came to one changes anything.
+function seated(before: State, after: State, id: string | undefined, w: World): State {
+  const was = before.beads.find((b) => b.id === id);
+  const is = after.beads.find((b) => b.id === id);
+  if (was?.stage === is?.stage) return after;
+  // The others at the platform a bead stands at, at a stage: the stage and the depot first, which most are not.
+  const beside = (bead: Bead, stage: string) => {
+    const platform = w.platform(bead, stage);
+    return (b: Bead) => b.id !== bead.id && b.stage === stage && b.depot === bead.depot && w.platform(b, stage) === platform;
+  };
+  let beads = after.beads;
+  if (was?.bay !== undefined) {
+    const next = w.order(beads.filter((b) => b.bay === undefined && beside(was, was.stage)(b)))[0];
+    beads = beads.map((b) => (b === next ? { ...b, bay: was.bay } : b));
+  }
+  if (is !== undefined) {
+    // It left its old stage's bay behind.
+    const { bay: _old, ...arrived } = is;
+    const bay = freeBay(beads.filter(beside(is, is.stage)), w.bays(is, is.stage));
+    beads = beads.map((b) => (b.id === is.id ? { ...arrived, ...(bay !== undefined ? { bay } : {}) } : b));
+  }
+  return { ...after, beads };
 }
 
 // The works after an event, given the beads after it. A session that starts
@@ -418,6 +472,22 @@ function moved(state: State, event: YardEvent, w: World): State {
   }
 }
 
+// The beads at the window's start with the bays of their platforms given out:
+// each platform's beads take them in the order of slots, as layout.ts stands a
+// snapshot's, so the first picture is the same. The rest wait on the rail.
+function seat(beads: Bead[], w: World): Bead[] {
+  const at = new Map<string, Bead[]>();
+  for (const b of beads) {
+    const key = w.platform(b, b.stage);
+    at.set(key, [...(at.get(key) ?? []), b]);
+  }
+  const bays = new Map<Bead, number>();
+  for (const here of at.values()) {
+    w.order(here).slice(0, w.bays(here[0]!, here[0]!.stage)).forEach((b, i) => bays.set(b, i));
+  }
+  return beads.map((b) => (bays.has(b) ? { ...b, bay: bays.get(b)! } : b));
+}
+
 // The edges at the window's start, read off the window as the beads are: one
 // the window first adds was not there yet, one it first removes was, and any
 // other is as the snapshot has it.
@@ -480,7 +550,7 @@ export function opening(yard: Yard, log: Log, w: World = world(yard, log)): Stat
     const key = bead.working === true ? w.works(bead, bead.stage) : undefined;
     if (key !== undefined) works[key] = { runs: [...(works[key]?.runs ?? []), { bead: bead.id }] };
   }
-  return { beads, sessions: {}, edges: waits(yard, log), works };
+  return { beads: seat(beads, w), sessions: {}, edges: waits(yard, log), works };
 }
 
 // The yard after the window's first n events.

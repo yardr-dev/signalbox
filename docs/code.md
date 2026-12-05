@@ -192,10 +192,14 @@
   track a platform says where its piece begins and ends (`piece`), and a stage
   that a crew works, whose group the stage names, has a bay for each unit of
   the group's limit, up to four (`Platform.bays`, the front of each, where a
-  wagon being worked stands; `Track.bays`, their rails). The first beads, a
-  session at work ahead of one that only stands, stand one at each bay's
-  front and the next two behind the first, on the rail; a count of bays says
-  how many more the limit allows. A session's figure stands beside its wagon,
+  wagon being worked stands; `Track.bays`, their rails). A bead stands in the
+  bay it holds (`Bead.bay`, which only the replay sets: a snapshot's beads
+  have none), so one that leaves moves no other; the rest, a session at work
+  ahead of one that only stands, take the bays no one holds, lowest first,
+  then the two places behind the first, on the rail; a count of bays says
+  how many more the limit allows. `bayCount` is the count of bays a stage's
+  limit gives, and `forSlots` the order beads take a platform's places in:
+  the replay uses both, so it and the layout agree. A session's figure stands beside its wagon,
   level with it, and in a bay midway between the bay's rail and the one
   before it.
 - `src/pieces.ts`: the track pieces on a grid of 1.5, pure, with no three.js:
@@ -259,6 +263,12 @@
   The window's start is read off the window itself: a bead made in it is not
   there yet, any other stands where its first advance left.
   It keeps by works the runs open on it and how its last one ended.
+  It also keeps the bay each bead holds at a platform that has bays, since
+  `layout` is of one moment and a bay is a thing of the whole stay: the beads
+  at the window's start take a platform's bays in the order of its places, a
+  bead that arrives takes the lowest bay no one holds, else it waits on the
+  rail, and the bay a bead leaves goes to the first one waiting, a session at
+  work first. So the same bays are there at any clock, scrubbed either way.
   A feed's event goes through the same reducer; `outgrown` says when one
   names what the snapshot does not hold, and the page takes a new one.
   `trains` is which of some events are a train on a peer's line, and how

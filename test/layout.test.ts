@@ -4,6 +4,7 @@ import snapshot from "../public/yard.json";
 import {
   age,
   atWork,
+  bayCount,
   BAYS,
   BILLBOARD_X,
   BOARD_GAP,
@@ -1302,6 +1303,8 @@ describe("a placed track", () => {
       for (const [limit, n] of [[1, 1], [2, 2], [3, 3], [4, 4], [5, 4], [8, 4], [0, 1]] as const) {
         const p = two(placing(row, crewed(limit)));
         expect(BAYS).toBe(4);
+        // The replay counts them with the same function, whatever is placed.
+        expect(bayCount(crewed(limit), "pier", "default", "two"), `limit ${limit}`).toBe(n);
         if (n === 1) {
           expect(p.bays, `limit ${limit}`).toBeUndefined();
           continue;
@@ -1350,6 +1353,45 @@ describe("a placed track", () => {
       expect(placed.counts.filter((c) => c.platform === key("two"))).toHaveLength(1);
     });
 
+    // The second stage's beads as the replay leaves them: each of these holds the bay given (Bead.bay), the others none.
+    const holding = (held: Record<string, number>, limit = 2, keep: string[] = []): ReturnType<typeof layout> => {
+      const y = crewed(limit);
+      y.beads = y.beads.filter((b) => keep.length === 0 || keep.includes(b.id)).map((b) => (b.id in held ? { ...b, bay: held[b.id]! } : b));
+      return placing(row, y);
+    };
+    const stands = (l: ReturnType<typeof layout>) => Object.fromEntries(l.vehicles.filter((v) => v.platform === key("two")).map((v) => [v.key, v.at]));
+
+    test("a bead stands in the bay it holds, whichever it is: alone in the second, it is at the second front; the rest take the bays no one holds, lowest first, then the rail", () => {
+      const slot = (l: ReturnType<typeof layout>, s: number) => ({ x: two(l).front.x - s * SLOT_PITCH, z: rail });
+      // pier-a and pier-b are at work, and pier-c to pier-e wait, oldest first.
+      const alone = holding({ "pier-a": 1 }, 2, ["pier-a"]);
+      expect(stands(alone)).toEqual({ "pier-a": two(alone).bays![1] });
+      expect(stands(alone)["pier-a"]).not.toEqual(two(alone).bays![0]);
+
+      // Two that wait hold the bays; the two at work stand behind them, where a session at work does not put it ahead of one that holds a bay.
+      const behind = holding({ "pier-c": 0, "pier-d": 1 });
+      expect(stands(behind)).toEqual({ "pier-c": two(behind).bays![0], "pier-d": two(behind).bays![1], "pier-a": slot(behind, 1), "pier-b": slot(behind, 2) });
+      expect(behind.counts.filter((c) => c.platform === key("two"))).toEqual([{ key: `${key("two")}#beads`, platform: key("two"), at: { x: 48 - PLATFORM_LENGTH / 2, z: rail }, more: 1, of: "beads" }]);
+
+      // One holds the first bay: the rest, a session at work first, take the second bay and then the rail.
+      const first = holding({ "pier-d": 0 });
+      expect(stands(first)).toEqual({ "pier-d": two(first).bays![0], "pier-a": two(first).bays![1], "pier-b": slot(first, 1), "pier-c": slot(first, 2) });
+
+      // A bay that is not the platform's, and a bay two hold: the first of them in the order of slots keeps it, the other takes what is free.
+      const odd = holding({ "pier-a": 3, "pier-b": 0, "pier-c": 0 });
+      expect(stands(odd)).toEqual({ "pier-b": two(odd).bays![0], "pier-a": two(odd).bays![1], "pier-c": slot(odd, 1), "pier-d": slot(odd, 2) });
+    });
+
+    test("where there are no bays to hold, a bead's bay means nothing: a platform of one bay, and a track nothing is put on", () => {
+      const held: Record<string, number> = { "pier-c": 0, "pier-d": 1, "pier-a": 2 };
+      const where = (y: Yard, put: Record<string, Point>) => layout(y, {}, undefined, {}, [], put).vehicles.map((v) => [v.key, v.at]);
+      for (const [limit, put] of [[1, row], [4, {}]] as const) {
+        const y = crewed(limit);
+        const keeping = { ...y, beads: y.beads.map((b) => (b.id in held ? { ...b, bay: held[b.id]! } : b)) };
+        expect(where(keeping, put), `limit ${limit}`).toEqual(where(y, put));
+      }
+    });
+
     test("its piece is as long as its bays make it, and the path runs through it: entry, exit, and the joins from its ends", () => {
       const l = placing({ ...row, [key("three")]: { x: 48 * 2, z: 36 } }, crewed(3));
       const path = l.tracks[0]!.path!;
@@ -1392,13 +1434,19 @@ describe("a placed track", () => {
         const y = crewed(4);
         y.groups[0]!.runner = runner;
         expect(two(placing(row, y)).bays, runner).toBeUndefined();
+        expect(bayCount(y, "pier", "default", "two"), runner).toBe(1);
       }
       const unnamed = pier();
       unnamed.groups[0]!.limit = 4;
       expect(two(placing(row, unnamed)).bays).toBeUndefined();
+      expect(bayCount(unnamed, "pier", "default", "two")).toBe(1);
       const ghost = crewed(4);
       ghost.flows[0]!.flows[0]!.stages[1]!.group = "ghost";
       expect(two(placing(row, ghost)).bays).toBeUndefined();
+      expect(bayCount(ghost, "pier", "default", "two")).toBe(1);
+      // A depot or a flow the yard has not: the rail.
+      expect(bayCount(crewed(4), "ghost", "default", "two")).toBe(1);
+      expect(bayCount(crewed(4), "pier", "ghost", "two")).toBe(1);
       // A track in a row, which nothing put, has no bays and no pieces.
       const unplaced = layout(crewed(4));
       expect(unplaced.platforms.some((p) => p.bays !== undefined || p.piece !== undefined)).toBe(false);
@@ -1408,6 +1456,8 @@ describe("a placed track", () => {
       const sided = crewed(4);
       sided.flows[0]!.flows[0]!.stages[2] = { stage: "three", next: ["four"], human: true };
       expect(placing(row, sided).platforms.some((p) => p.bays !== undefined || p.piece !== undefined)).toBe(false);
+      // The count by the limit is the stage's, whether or not its page draws the bays.
+      expect(bayCount(sided, "pier", "default", "two")).toBe(4);
     });
 
     test("every platform of a placed track says where its piece is, bays or not, and the others have its middle between: PIECE either side for one bay", () => {

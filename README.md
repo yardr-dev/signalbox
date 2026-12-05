@@ -56,7 +56,8 @@ An agent stage's card also sets how many beads it works at once, one to eight,
 and a new stage works two: its platform has a bay for each, up to four, a
 straight beside the rail that leaves it by a turnout before the platform and
 joins it again after, so a wagon that is being worked stands in a bay of its
-own, and a count says how many more the stage could work. The day plays again
+own and keeps it while it stays at the stage, and a count says how many more
+the stage could work. The day plays again
 on the changed track. The two ends of the track stay as
 they are. A faint grid lies on the ground, and a drag on a platform moves it a
 step of the grid at a time, to the places the track's straights and quarter

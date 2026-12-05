@@ -587,9 +587,43 @@ export function shedKind(group: Group | undefined): ShedKind {
   return group.name.includes("review") ? "office" : "hut";
 }
 
+// The group whose crew works a stage, where its platform may have bays: only
+// the stage's own group, as the stage names it, so a group that a route sends
+// beads to and no stage names has a shed and no more. A group of people or of
+// scripts has none.
+function crewOf(yard: Yard, flow: Flow, stage: string): Group | undefined {
+  const group = yard.groups.find((g) => g.name === flow.stages.find((s) => s.stage === stage)?.group);
+  return group !== undefined && ["hut", "office"].includes(shedKind(group)) ? group : undefined;
+}
+
+// How many bays a stage's platform has: one for each unit of its crew's limit,
+// up to BAYS, and at least the rail it stands on. By the limit alone: a page
+// draws bays on a placed track only (layout), and the replay counts them with
+// this, so a wagon keeps the bay it took (Bead.bay) and the two agree.
+export function bayCount(yard: Yard, depot: string, flowName: string, stage: string): number {
+  const flow = yard.flows.find((f) => f.depot === depot)?.flows.find((f) => f.name === flowName);
+  const crew = flow && crewOf(yard, flow, stage);
+  return Math.max(1, Math.min(BAYS, crew?.limit ?? 1));
+}
+
 // Oldest first, so a bead that arrives later stands behind the ones there.
 function byAge(a: Bead, b: Bead): number {
   return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+// A session that ended badly sits at its bead, no longer at work.
+const sat = (b: Bead): boolean => b.working !== true && seats(b.fault);
+// A bead a crew's session is at, at work or sat after a bad end.
+const crewed = (groups: ReadonlyMap<string, Group>, b: Bead): boolean =>
+  (b.working === true || sat(b)) && ["hut", "office"].includes(shedKind(groups.get(b.group ?? "")));
+
+// The beads of a platform in the order they take its slots. A session at work
+// takes a slot before a bead that only stands, so its figure works at a wagon.
+// One that sits after a bad end does not. Within each, oldest first.
+export function forSlots(groups: ReadonlyMap<string, Group>, beads: Bead[]): Bead[] {
+  const session = (b: Bead) => crewed(groups, b) && !sat(b);
+  const aged = [...beads].sort(byAge);
+  return [...aged.filter(session), ...aged.filter((b) => !session(b))];
 }
 
 // now is the time the picture is of, for the wagons' ages: when the snapshot
@@ -625,17 +659,6 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
   const open = new Set(yard.beads.map((b) => b.id));
   // A wagon whose train is open is coupled behind it, not at its own platform.
   const coupled = (b: Bead) => b.train !== undefined && open.has(b.train);
-  // A bead a crew's session is at, at work or sat after a bad end.
-  const sat = (b: Bead) => b.working !== true && seats(b.fault);
-  const crewed = (b: Bead) => (b.working === true || sat(b)) && ["hut", "office"].includes(shedKind(groups.get(b.group ?? "")));
-  // A session at work takes a slot before a bead that only stands, so its
-  // figure works at a wagon. One that sits after a bad end does not. Within
-  // each, oldest first.
-  const session = (b: Bead) => crewed(b) && !sat(b);
-  const forSlots = (beads: Bead[]): Bead[] => {
-    const aged = [...beads].sort(byAge);
-    return [...aged.filter(session), ...aged.filter((b) => !session(b))];
-  };
   // Every building a route asks for, with its board and the slots of its
   // platform: a crew keeps only the first of its own on a board, below.
   const sheds: { shed: Shed; depot: string; rank: number[] }[] = [];
@@ -698,22 +721,17 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         if (!isSiding(flow, k)) last = Math.max(last, platform(stage.stage));
       });
       // The group whose crew works a stage, where its platform has bays: only
-      // on a placed track, and only the stage's own group, as the stage names it,
-      // so a group that a route sends beads to and no stage names has a shed and
-      // no more. A group of people or of scripts has none.
-      const workers = (stage: string): Group | undefined => {
-        const group = groups.get(flow.stages.find((s) => s.stage === stage)?.group ?? "");
-        return placing && group !== undefined && ["hut", "office"].includes(shedKind(group)) ? group : undefined;
-      };
-      // How many bays a platform has: one for each unit of its group's limit, up
-      // to BAYS, and at least the rail it stands on.
-      const bayCount = (stage: string): number => Math.max(1, Math.min(BAYS, workers(stage)?.limit ?? 1));
+      // on a placed track.
+      const workers = (stage: string): Group | undefined => (placing ? crewOf(yard, flow, stage) : undefined);
+      // How many bays a platform has: on a placed track, as many as its crew's
+      // limit gives it (bayCount), and the rail alone elsewhere.
+      const wideAt = (stage: string): number => (placing ? bayCount(yard, depot.name, flow.name, stage) : 1);
       // A placed track begins at its first piece's left end and ends at its
       // last piece's right end, and its path runs between, past the headshunt.
       // A piece reaches as far either side of its middle as its bays make it.
       const order = placing ? travelOrder(flow) : [];
       const middles = order.map(spot);
-      const halves = order.map((stage) => half(bayCount(stage)));
+      const halves = order.map((stage) => half(wideAt(stage)));
       const first = middles[0];
       const end = middles.at(-1);
       const start: Point = first ? { x: first.x - halves[0]!, z: first.z } : { x: -STAGE_PITCH / 2, z };
@@ -722,7 +740,7 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         farX = Math.max(farX, p.x);
         farZ = Math.max(farZ, p.z);
       }
-      const lanes = order.flatMap((stage, i) => bays(middles[i]!, bayCount(stage)));
+      const lanes = order.flatMap((stage, i) => bays(middles[i]!, wideAt(stage)));
       out.tracks.push({
         key: id,
         depot: depot.name,
@@ -745,7 +763,7 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         // Its bays, the rail it stands on the first: where a wagon being worked
         // stands in each, at the front's x. Each is a step of the grid further
         // from the slab than the one before.
-        const wide = bayCount(stage.stage);
+        const wide = wideAt(stage.stage);
         const fronts = Array.from({ length: wide }, (_, i): Point => ({ x: front.x, z: rail - i * GRID }));
         const piece: [Point, Point] = [{ x: x - half(wide), z: rail }, { x: x + half(wide), z: rail }];
         out.platforms.push({
@@ -792,7 +810,7 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         // to a train, or held in the siding, is not at its stage's platform.
         const stand = (v: Vehicle) => {
           const b = v.bead;
-          const lamp = b.fault !== undefined && b.fault.kind !== "unrouted" && !(sat(b) && crewed(b));
+          const lamp = b.fault !== undefined && b.fault.kind !== "unrouted" && !(sat(b) && crewed(groups, b));
           const waits = flows[flowIndex(flows, b.type)]?.stages.find((s) => s.stage === b.stage)?.human === true;
           const days = waits ? age(b, now) : undefined;
           const step = days !== undefined ? weather(days) : undefined;
@@ -808,7 +826,7 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         };
         if (train !== undefined) {
           stand({ key: train.id, bead: train, kind: "locomotive", platform: key, at: slot(0) });
-          const wagons = forSlots(yard.beads.filter((b) => b.train === train.id));
+          const wagons = forSlots(groups, yard.beads.filter((b) => b.train === train.id));
           wagons.slice(0, SLOTS).forEach((b, s) => {
             stand({ key: b.id, bead: b, kind: "wagon", platform: key, at: slot(s + 1) });
           });
@@ -825,8 +843,17 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
           }
         } else {
           const shown = wide + SLOTS - 1;
-          forSlots(loose).slice(0, shown).forEach((b, s) => {
-            stand({ key: b.id, bead: b, kind: "wagon", platform: key, at: s < wide ? fronts[s]! : slot(s - wide + 1) });
+          // Where a bead may stand, in order: each bay's front, then behind the
+          // first, on the rail. A bead holds the bay the replay put it in
+          // (Bead.bay), so one that leaves moves no other. The rest, in the order
+          // of slots, take the bays no one holds, lowest first, then the rail.
+          const ranked = forSlots(groups, loose);
+          const spots = [...fronts, ...Array.from({ length: SLOTS - 1 }, (_, i) => slot(i + 1))];
+          const held = fronts.map((_, i) => (wide > 1 ? ranked.find((b) => b.bay === i) : undefined));
+          const rest = ranked.filter((b) => !held.includes(b));
+          spots.forEach((at, i) => {
+            const b = held[i] ?? rest.shift();
+            if (b !== undefined) stand({ key: b.id, bead: b, kind: "wagon", platform: key, at });
           });
           if (loose.length > shown) {
             out.counts.push({ key: `${key}#beads`, platform: key, at: count, more: loose.length - shown, of: "beads" });
@@ -886,7 +913,7 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         // fourth bay's too; behind a train the fourth vehicle stands past it.
         const inBays = wide > 1 && train === undefined;
         const worked = [...drawn, ...standing.filter((b) => !coupled(b) && !drawn.includes(b))];
-        for (const b of worked.filter(crewed)) {
+        for (const b of worked.filter((m) => crewed(groups, m))) {
           const s = drawn.indexOf(b);
           const wagon = stood.get(b);
           const beside = wagon !== undefined && (inBays || s < SLOTS);
