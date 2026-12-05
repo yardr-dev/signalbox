@@ -21,7 +21,7 @@ import { goodsSeconds } from "./motion";
 import { palette } from "./palette";
 import { Player, SPEEDS } from "./player";
 import { calls, line, outgrown, trains } from "./replay";
-import { describe, draw, fuelled, Grid, house, refuel, Stock, type Show } from "./scene";
+import { describe, draw, fuelled, Grid, house, refuel, release, Stock, type Show } from "./scene";
 import { clankCue, cues, Sound } from "./sound";
 import { events, files, fuel, OWN, snapshot, type Snapshot } from "./source";
 import { choose, chosen, system } from "./night";
@@ -623,13 +623,17 @@ async function start() {
           player.playing = before.playing;
         }
         if (reshaped) {
+          const old = picture.root;
           // A label is an element of the page: it goes with its object.
-          picture.root.traverse((o) => {
+          old.traverse((o) => {
             if (o instanceof CSS2DObject) o.element.remove();
           });
-          scene.remove(picture.root);
+          scene.remove(old);
           const redrawn = stands();
           picture = draw(redrawn, kit, theme, logo);
+          // What the old picture drew is its own, and goes with it: the kit's
+          // models, which the new picture and the stock still have, stay.
+          release(old, picture.root, stock.root);
           scene.add(picture.root);
           grid.lay(redrawn.boards);
           stock.house(picture.sheds);
