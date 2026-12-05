@@ -343,8 +343,13 @@
   the head, and `said` is the tip.
 - `src/planview.ts` draws a plan as SVG, each band under its depot's name
   and its stages' names. Scrolled down, the strip at the sheet's top shows
-  the names of the band it is over. The depots over the plan draw one alone
-  (`depotButtons`, which the graph has too). What stands still is drawn once
+  the names of the band it is over (`heldOver`, which the graph has too). A
+  stage's name or a station under the pointer lights its column: the names,
+  the dots and the platforms. The depots over the plan draw one alone
+  (`depotButtons`, which the graph has too). Each band draws its own grid
+  (`grid`): a line on every column, the gap split into the fewest equal
+  steps no wider than `GRID_MAX` (`gridStep`), and every `SIDING_DROP` down
+  from its first line, so every rail and siding stands on one. What stands still is drawn once
   for a yard and a width; a chip is kept by its bead and rides two springs
   to where the next plan has it, so one that is sent on mid-run turns from
   where it is. A bead that lands runs out along its line and goes at the
@@ -355,7 +360,9 @@
   where it stood from when to when and in which tone (`Span`). The rows are
   a band for each depot, each where its beads land (its base), its own
   stages from the last to the first, and its sidings; a row's key is its
-  depot's and its stage's, so two depots' "review" are two rows. A bead keeps a lane of its row while it stands there, the first
+  depot's and its stage's, so two depots' "review" are two rows. A bead
+  that has stood in one row since it came, and stands there at the end, is
+  `still`; the still beads of a row take its last lanes, one each. A bead keeps a lane of its row while it stands there, the first
   that is free when it comes. `rule` is the step the hours are ruled in.
 - `src/graphview.ts` draws a graph as SVG: every bead's line, level where
   it stood and stepping where it moved, thicker in its tone where it is not
@@ -363,7 +370,10 @@
   down the page, the open beads' chips ride it, and what it has not reached
   lies under a veil. A drag across the graph seeks the replay; a click on a
   line opens its bead. Every band is on the same hours, under its depot's
-  name. The depots over it draw one depot's band alone.
+  name, which stays at the sheet's top while its band is scrolled. A row
+  with three or more still beads folds them into one dotted lane with a
+  button that opens it. The grid is on the hour marks, split as the plan's.
+  The depots over it draw one depot's band alone.
   A window that grows, on the live page, is drawn again every two seconds.
 - `src/spring.ts` is the spring a chip rides: critically damped, stepped in
   120ths of a second, at rest when it is at its place.

@@ -153,7 +153,12 @@ The plan and the graph draw a band for each depot, one under the other,
 each with only its own stages and under its depot's name in a heavier ink.
 On the plan a band's stages' names are part of the drawing until it is
 scrolled down; then the names of the band at the top stay at the top of the
-sheet, and the plan goes under them.
+sheet, and the plan goes under them; on the graph the depot's name stays so.
+A column is a row of round dots a step lighter than the grid, and the
+pointer on a stage's name or a station brightens its name, dots and
+platforms together: brighter, not orange, as orange is a bead that waits on
+you. The grid behind a drawing is drawn on the drawing's own steps, so a
+column, a rail or an hour stands on a line of it.
 The bar's switch between the three views is held at its right end, where a
 narrow page still shows it.
 
