@@ -224,6 +224,14 @@ function bySince(a: Bead, b: Bead): number {
   return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+// A stretch along a line, from where to where; two meet where they share
+// some of it, and touching is not sharing.
+type Span = readonly [from: number, to: number];
+
+function meet(a: Span, b: Span): boolean {
+  return a[0] < b[1] && b[0] < a[1];
+}
+
 // The plan of a yard on a page this wide, with these beads on it, or of one
 // depot of it. Each band is as wide as the page, or as its own columns need
 // where that is wider; the plan is as wide as its widest band.
@@ -278,10 +286,13 @@ export function plan(yard: Yard, beads: readonly Bead[], width: number, only?: s
       });
 
       // A siding hangs under its line, past the stage before it on the way, on
-      // the first row down that no siding placed before it covers any of its
-      // span: from where it leaves to where its stub or its words end.
+      // the first row down where no siding placed before it is in its way: one
+      // in that row that covers any of its span, from where it leaves to where
+      // its stub or its words end; one in the row above whose words lie over its
+      // stub; one in the row below whose stub lies under its words. A chip
+      // stands on a stub and reaches up into the words in the row above.
       const sidings: Siding[] = [];
-      const spans: { row: number; start: number; end: number }[] = [];
+      const spans: { row: number; start: number; end: number; stub: Span; lettering: Span }[] = [];
       for (const stage of order) {
         const i = k.get(stage)!;
         if (!isSiding(flow, i) || flow.stages[i]!.terminal === true) continue;
@@ -295,10 +306,13 @@ export function plan(yard: Yard, beads: readonly Bead[], width: number, only?: s
         // so a siding keeps its row as beads come and go.
         const words = `${stage} · waits on ${waits === "a person" ? "you" : waits}`;
         const x = leaves + SIDING_RUN;
-        const end = Math.max(x + SIDING_STUB, x + 8 + WAITS_LETTER * words.length);
+        const wordsEnd = x + 8 + WAITS_LETTER * words.length;
+        const end = Math.max(x + SIDING_STUB, wordsEnd);
+        const stub: Span = [x, x + SIDING_STUB];
+        const lettering: Span = [x + 8, wordsEnd];
         let row = 1;
-        while (spans.some((s) => s.row === row && s.start < end && leaves < s.end)) row++;
-        spans.push({ row, start: leaves, end });
+        while (spans.some((s) => (s.row === row && s.start < end && leaves < s.end) || (s.row === row - 1 && meet(s.lettering, stub)) || (s.row === row + 1 && meet(lettering, s.stub)))) row++;
+        spans.push({ row, start: leaves, end, stub, lettering });
         sidings.push({ stage, from: leaves, x, y: y + SIDING_DROP * row, waits, occupied: mine.some((b) => at(b) === stage) });
       }
 

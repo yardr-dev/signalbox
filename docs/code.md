@@ -415,9 +415,12 @@
   same stage runs into that line, and one that ends at another stops short
   at a buffer and says where. A siding is `layout.ts`'s
   (`isSiding`): it hangs under its line, past the stage before it, on the
-  first row down that no siding before it covers, from where it leaves to
-  where its stub or its words end (`WAITS_LETTER` a letter), and a held
-  bead stands there (`holdStage`). A chip is a bead on its line, the
+  first row down that no siding before it refuses: one that covers any of
+  its span, from where it leaves to where its stub or its words end
+  (`WAITS_LETTER` a letter), or one in the next row up or down where the
+  words of the upper would lie over the stub of the lower, for the chips
+  on a stub reach up into the words above it. A held bead stands there
+  (`holdStage`). A chip is a bead on its line, the
   oldest at a stage the furthest along; what has no room is a count behind
   the last. Its tone (`tone`) is held, a fault, waiting on a person, a
   session at work, or standing: people's groups are no session at work. A

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import events from "../public/events.json";
 import snapshot from "../public/yard.json";
-import { chipLabel, chipWidth, CHIP_GAP, COLUMN_MIN, GRID_MAX, gridStep, landing, LEFT, LINE_PITCH, plan, RIGHT, running, said, SIDING_DROP, SIDING_STUB, stages, tally, TOP, tone, WAITS_LETTER, type Siding } from "../src/plan";
+import { chipLabel, chipWidth, CHIP_GAP, CHIP_H, COLUMN_MIN, GRID_MAX, gridStep, landing, LEFT, LINE_PITCH, plan, RIGHT, running, said, SIDING_DROP, SIDING_STUB, stages, tally, TOP, tone, WAITS_LETTER, type Plan, type Siding } from "../src/plan";
 import { state, type Log } from "../src/replay";
 import type { Bead, Yard } from "../src/yard";
 
@@ -199,11 +199,25 @@ describe("the lines", () => {
 
 // A siding's span is from where it leaves to the end of its stub or of the
 // words under it. Two that leave at different points stand on one row only
-// where their spans do not meet.
+// where their spans do not meet, and one under the other only where the words
+// of the upper are clear of the stub of the lower: the chips on a stub reach
+// up into the words of the row above.
 describe("the sidings of a line", () => {
   // Where the words under triage end, for a bead that waits there: they start
   // 8 in from where its stub starts, WAITS_LETTER a letter.
   const wordsEnd = (triage: Siding) => triage.x + 8 + WAITS_LETTER * "triage · waits on nell".length;
+
+  // The chips that cover words, as the page draws them: the words from 8 in
+  // from a stub's start to wordsEnd's, their baseline 36 under the rail, so
+  // from 23 to 39 under it; a chip CHIP_H high and centred on its rail.
+  const covered = (p: Plan) =>
+    p.lines.flatMap((l) =>
+      l.sidings.flatMap((s) => {
+        const [x0, x1] = [s.x + 8, s.x + 8 + WAITS_LETTER * `${s.stage} · waits on ${s.waits}`.length];
+        const [y0, y1] = [s.y + 23, s.y + 39];
+        return p.chips.filter((c) => c.x - c.width / 2 < x1 && x0 < c.x + c.width / 2 && c.y - CHIP_H / 2 < y1 && y0 < c.y + CHIP_H / 2).map((c) => `${c.label} over the words of ${s.stage}`);
+      }),
+    );
 
   test("two whose spans meet stand one under the other, at 1200 wide", () => {
     const p = plan(sided(["backlog", "new"]), [], 1200);
@@ -247,6 +261,33 @@ describe("the sidings of a line", () => {
     expect(park.from).toBeGreaterThan(wordsEnd(triage));
     expect(decide.y).toBe(triage.y + SIDING_DROP);
     expect(park.y).toBe(triage.y);
+  });
+
+  test("one whose chips would stand under another's words goes a row further down, at 1200 wide", () => {
+    // decide leaves where triage does, so its stub, where its chips stand, is
+    // under the words under triage: a row under triage would put them over.
+    const p = plan(sided(["backlog", "backlog"]), [bead("wharf-k3ha", "decide"), bead("wharf-q2q1", "decide")], 1200);
+    const [triage, decide] = p.lines[0]!.sidings as [Siding, Siding];
+    expect(decide.x).toBe(triage.x);
+    expect(decide.y).toBe(triage.y + 2 * SIDING_DROP);
+    expect(covered(p)).toEqual([]);
+    // The band is a row deeper than with decide one row under triage.
+    expect(p.bands[0]!.height - plan(sided(["backlog", "new"]), [], 1200).bands[0]!.height).toBe(SIDING_DROP);
+  });
+
+  test("and so does one whose words would lie over another's chips, at 800 wide", () => {
+    // park leaves while triage's span still runs, so not in row 1, but its stub
+    // starts past where the words under triage end: row 2 is clear of them,
+    // and over the chips of decide, which those words put in row 3.
+    const p = plan(sided(["backlog", "new", "review"]), [bead("wharf-k3ha", "decide"), bead("wharf-q2q1", "decide")], 800);
+    const [triage, decide, park] = p.lines[0]!.sidings as [Siding, Siding, Siding];
+    expect(park.from).toBeLessThan(wordsEnd(triage));
+    expect(park.x).toBeGreaterThan(wordsEnd(triage));
+    expect(park.x + 8).toBeLessThan(decide.x + SIDING_STUB);
+    expect(decide.y).toBe(triage.y + 2 * SIDING_DROP);
+    // Under decide, and a row clear of its words, which lie over park's stub.
+    expect(park.y).toBe(decide.y + 2 * SIDING_DROP);
+    expect(covered(p)).toEqual([]);
   });
 });
 
