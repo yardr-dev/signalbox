@@ -188,19 +188,26 @@ html[data-view] #yard {
   color: var(--yard-400);
 }
 
-/* Where a drawing lies: it scrolls when it is larger than the page. The
-   grid behind it is yardr's, a line every 64 pixels, hardly there. */
+/* Where a drawing lies: it scrolls when it is larger than the page. */
 .sheet {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 14px 0 28px;
-  background-image:
-    linear-gradient(to right, var(--grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
-  background-size: 64px 64px;
-  background-attachment: local;
   scrollbar-color: var(--dusk-700) transparent;
+}
+
+/* The grid behind a drawing: yardr's, hardly there, but drawn by the
+   drawing on its own steps, so a column, a rail or an hour stands on a line
+   of it (plan.ts, GRID_MAX). */
+.sheet .grid {
+  fill: none;
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+
+.sheet .grid-fill {
+  pointer-events: none;
 }
 
 .sheet svg {
@@ -211,17 +218,48 @@ html[data-view] #yard {
   -webkit-user-select: none;
 }
 
-/* The plan. */
-.plan .column,
+/* The plan. A column is a row of round dots, a step lighter than the grid's
+   lines and not a line like them, so it reads down the band to its name. */
+.plan .column {
+  stroke: var(--dusk-600);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 0 8;
+  transition: stroke var(--dur-fast) var(--ease-out);
+}
+
 .graph .hour {
   stroke: var(--dusk-800);
   stroke-dasharray: 2 6;
+}
+
+/* A column under the pointer, by its name or a station: its name, its dots
+   and its platforms brighten together. Brighter, not orange: orange is a
+   bead that waits on you. */
+.plan .column.lit {
+  stroke: var(--ink-500);
+}
+
+.plan .stage.lit {
+  fill: var(--ink-50);
+}
+
+.plan .platform.lit {
+  fill: var(--dusk-500);
+}
+
+.plan .station-hit {
+  fill: transparent;
 }
 
 .plan .stage,
 .graph .hour-name {
   fill: var(--ink-500);
   text-anchor: middle;
+}
+
+.plan .stage {
+  transition: fill var(--dur-fast) var(--ease-out);
 }
 
 /* The stages' names are part of the plan until it is scrolled down: then
@@ -235,12 +273,19 @@ html[data-view] #yard {
 }
 
 .sheet svg.stages {
+  pointer-events: none;
   position: sticky;
   top: 0;
   z-index: 2;
   transition:
     background-color var(--dur-med) var(--ease-out),
     box-shadow var(--dur-med) var(--ease-out);
+}
+
+/* Held over the drawing, the strip's names are its own: the rest of it lets
+   the pointer through to the drawing under it. */
+.sheet svg.stages.over text {
+  pointer-events: auto;
 }
 
 .sheet svg.stages.over {
@@ -250,7 +295,8 @@ html[data-view] #yard {
   box-shadow: 0 1px 0 var(--dusk-800);
 }
 
-.sheet svg.stages + svg.plan {
+.sheet svg.stages + svg.plan,
+.sheet svg.stages + svg.graph {
   margin-top: -34px;
 }
 
@@ -369,6 +415,43 @@ html[data-view] #yard {
 .graph .row-note {
   font-size: 11px;
   opacity: 0.75;
+}
+
+/* Beads that stood still all window, folded into one lane of their row:
+   a quiet button that opens it, and a dotted line where they stand. */
+.graph .fold {
+  cursor: pointer;
+}
+
+.graph .fold rect {
+  fill: var(--dusk-850);
+  stroke: var(--dusk-600);
+  stroke-width: 1;
+}
+
+.graph .fold text {
+  fill: var(--ink-300);
+  font-size: 12px;
+}
+
+.graph .fold:hover rect,
+.graph .fold:focus-visible rect {
+  stroke: var(--ink-500);
+}
+
+.graph .fold:focus {
+  outline: none;
+}
+
+.graph .fold:focus-visible rect {
+  stroke-width: 2;
+}
+
+.graph .fold-way {
+  stroke: var(--dusk-600);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 0 8;
 }
 
 .graph .siding-band {

@@ -157,3 +157,33 @@ describe("a line's label", () => {
     expect(traceLabel(open)).toMatch(new RegExp(`, ${open.bead.stage}$`));
   });
 });
+
+describe("the beads that stood still", () => {
+  test("are those in one row, in one tone, since they came, and there still at the end", () => {
+    const still = g.traces.filter((t) => t.still);
+    expect(still.length).toBeGreaterThan(0);
+    // Some were there at the start, some were made in the window.
+    expect(still.some((t) => t.born !== undefined)).toBe(true);
+    for (const t of still) {
+      expect(t.spans).toHaveLength(1);
+      expect(t.spans[0]!.to).toBe(g.to);
+      expect([t.landed, t.closed]).toEqual([undefined, undefined]);
+    }
+    for (const t of g.traces.filter((t) => !t.still)) {
+      const moved = t.spans.length > 1 || t.spans[0]!.to < g.to || t.landed !== undefined || t.closed !== undefined;
+      expect(moved, t.bead.id).toBe(true);
+    }
+  });
+
+  test("take the last lanes of their row, one each, and the row counts them", () => {
+    for (const row of g.rows) {
+      const spans = g.traces.flatMap((t) => t.spans.map((s) => ({ s, still: t.still === true }))).filter((x) => x.s.row === row.key);
+      const still = spans.filter((x) => x.still);
+      expect(row.still, row.key).toBe(still.length);
+      const busy = row.lanes - row.still;
+      expect(new Set(still.map((x) => x.s.lane)).size).toBe(still.length);
+      for (const x of still) expect(x.s.lane).toBeGreaterThanOrEqual(busy);
+      for (const x of spans.filter((x) => !x.still)) expect(x.s.lane).toBeLessThan(busy);
+    }
+  });
+});

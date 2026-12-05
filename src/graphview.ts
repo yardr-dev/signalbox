@@ -7,8 +7,8 @@
 // who asked for less motion.
 
 import { endOf, graph, rule, spanAt, type Graph, type Row, type Trace } from "./graph";
-import { CHIP_H, chipLabel, chipWidth, flowOf, said, tone } from "./plan";
-import { depotButtons, svg } from "./planview";
+import { CHIP_H, chipLabel, chipWidth, flowOf, gridStep, said, tone } from "./plan";
+import { depotButtons, grid, heldOver, svg } from "./planview";
 import { spring, type Sprung } from "./spring";
 import type { Clock, How, Page, View } from "./flat";
 import type { State, YardEvent } from "./replay";
@@ -23,6 +23,12 @@ const ROW_PAD = 15;
 // A band's head, its depot's name, and the room between two bands.
 const BAND_HEAD = 30;
 const BAND_GAP = 18;
+// How far over the graph the strip of the depot's name starts, as on the
+// plan: the sheet's own margin.
+const OVER = 14;
+// A row with this many beads that have not moved since they came folds them
+// into one lane, until the reader opens it.
+const FOLD_AT = 3;
 // A line steps between two rows over this much of the page.
 const STEP = 12;
 // Pixels a pointer may move and still have clicked.
@@ -74,6 +80,15 @@ export class GraphView implements View {
   private readonly byBead = new Map<string, { trace: Trace; g: SVGGElement }>();
   private readonly filter = document.createElement("div");
   private depot: string | undefined;
+  // The depot's name held at the sheet's top, scrolled into its band; the
+  // bands' heads by their tops, and the one the strip shows.
+  private readonly heads = svg("svg", { class: "graph stages", "aria-hidden": "true" });
+  private bands: { depot: string; y: number }[] = [];
+  private heading: string | undefined;
+  // The rows folded, with their first folded lane, and those the reader
+  // opened, by their keys.
+  private readonly fold = new Map<string, number>();
+  private readonly opened = new Set<string>();
   private width = 0;
   private height = 0;
   // The time the clock's line was last drawn at, and whether a state was
@@ -85,8 +100,42 @@ export class GraphView implements View {
     this.filter.className = "filter";
     this.root.append(this.still, this.lines, this.veil, this.rules, this.hand, this.riders);
     this.hand.append(svg("line", { y1: TOP - 14 }), svg("rect", { y: 6, height: 20, rx: 4 }), svg("text", { y: 20 }));
-    page.sheet.append(this.filter, this.root);
+    page.sheet.append(this.filter, this.heads, this.root);
+    page.sheet.addEventListener("scroll", () => this.strip(), { passive: true });
     this.scrubbing();
+  }
+
+  // A band's head is part of the drawing until the graph is scrolled under
+  // the strip: then the strip names the depot of the band it is in.
+  private strip() {
+    const { over, at } = heldOver(this.page.sheet, this.heads, this.root, this.bands.map((b) => b.y), BAND_HEAD);
+    const depot = at === undefined ? undefined : this.bands[at]!.depot;
+    this.heads.classList.toggle("over", over);
+    if (depot === this.heading) return;
+    this.heading = depot;
+    this.heads.replaceChildren(...(depot === undefined ? [] : [svg("text", { x: 20, y: OVER + 22, class: "band-name" }, depot)]));
+  }
+
+  // Open a folded row, or fold an open one.
+  private toggle(row: string) {
+    if (!this.opened.delete(row)) this.opened.add(row);
+    this.stale = true;
+    for (const r of this.chips.values()) r.put = true;
+  }
+
+  // The button that opens or folds a row's still beads.
+  private folder(row: Row, x: number, y: number, open: boolean): SVGGElement {
+    const label = `${row.still} unmoved · ${open ? "fold" : "show"}`;
+    const g = svg("g", { class: "fold", tabindex: 0, role: "button", "aria-expanded": String(open), "aria-label": `${row.still} beads unmoved in ${row.label} since they came: ${open ? "fold them" : "show them"}` });
+    const w = label.length * 7.25 + 16;
+    g.append(svg("rect", { x, y: y - 10, width: w, height: 20, rx: 4 }), svg("text", { x: x + 8, y: y + 4.5 }, label));
+    g.addEventListener("click", () => this.toggle(row.key));
+    g.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      this.toggle(row.key);
+    });
+    return g;
   }
 
   lay(yard: Yard) {
@@ -120,7 +169,7 @@ export class GraphView implements View {
   }
 
   private y(row: string, lane: number): number {
-    return (this.rowY.get(row) ?? 0) + ROW_PAD + lane * LANE + LANE / 2;
+    return (this.rowY.get(row) ?? 0) + ROW_PAD + Math.min(lane, this.fold.get(row) ?? lane) * LANE + LANE / 2;
   }
 
   // A drag across the graph moves the clock; a click on a line opens its
@@ -133,7 +182,7 @@ export class GraphView implements View {
       this.page.seek(Math.min(this.model.to, Math.max(this.model.from, this.time(e.clientX - box.left))));
     };
     this.root.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || (e.target as Element).closest(".chip") !== null) return;
+      if (e.button !== 0 || (e.target as Element).closest(".chip, .fold") !== null) return;
       down = { x: e.clientX, y: e.clientY, moved: false };
       this.root.setPointerCapture(e.pointerId);
     });
@@ -179,19 +228,37 @@ export class GraphView implements View {
 
     let y = TOP;
     this.rowY.clear();
+    this.fold.clear();
+    this.bands = [];
     const out: SVGElement[] = [];
+    const folders: SVGElement[] = [];
     // The depot picked, or every depot: a band each, under its name.
     const shown = g.rows.filter((r) => this.depot === undefined || r.depot === this.depot);
     shown.forEach((row: Row, i) => {
       const before = shown[i - 1];
       if (before === undefined || before.depot !== row.depot) {
         if (before !== undefined) y += BAND_GAP;
+        this.bands.push({ depot: row.depot, y });
         out.push(svg("text", { x: 20, y: y + 20, class: "band-name" }, row.depot));
         y += BAND_HEAD;
       } else if (row.kind === "siding" && before.kind !== "siding") y += 10;
       this.rowY.set(row.key, y);
-      const h = 2 * ROW_PAD + row.lanes * LANE;
+      // Many beads that have not moved since they came: one lane for them all.
+      const busy = row.lanes - row.still;
+      const folds = row.still >= FOLD_AT;
+      const folded = folds && !this.opened.has(row.key);
+      if (folded) this.fold.set(row.key, busy);
+      const h = 2 * ROW_PAD + (folded ? busy + 1 : row.lanes) * LANE;
       const mid = y + h / 2;
+      if (folded) {
+        const ly = y + ROW_PAD + busy * LANE + LANE / 2;
+        const button = this.folder(row, LEFT, ly, false);
+        folders.push(button);
+        // Their dotted line, from the first of them to come, past the button.
+        const w = Number(button.firstElementChild!.getAttribute("width"));
+        const first = Math.min(...g.traces.filter((t) => t.still && t.spans[0]!.row === row.key).map((t) => t.spans[0]!.from));
+        out.push(svg("line", { x1: Math.max(LEFT + w + 8, this.x(first)), y1: ly, x2: this.x(g.to), y2: ly, class: "fold-way" }));
+      } else if (folds) folders.push(this.folder(row, 20, mid + (row.kind === "siding" ? 38 : 22), true));
       if (row.kind === "siding") out.push(svg("rect", { x: 0, y: y + 1, width: this.width, height: h - 1, class: "siding-band" }), svg("rect", { x: 0, y: y + 1, width: 3, height: h - 1, class: "siding-edge" }));
       out.push(svg("line", { x1: 0, y1: y, x2: this.width, y2: y, class: "row-rule" }));
       out.push(svg("text", { x: 20, y: mid + 4.5, class: `row-name ${row.kind}` }, row.label));
@@ -206,6 +273,11 @@ export class GraphView implements View {
     });
     out.push(svg("line", { x1: 0, y1: y, x2: this.width, y2: y, class: "row-rule" }));
     this.height = y + 8;
+    this.heads.setAttribute("width", String(this.width));
+    this.heads.setAttribute("height", String(OVER + BAND_HEAD + 4));
+    this.heads.setAttribute("viewBox", `0 0 ${this.width} ${OVER + BAND_HEAD + 4}`);
+    this.heading = undefined;
+    this.heads.replaceChildren();
     this.root.setAttribute("width", String(this.width));
     this.root.setAttribute("height", String(this.height));
     this.root.setAttribute("viewBox", `0 0 ${this.width} ${this.height}`);
@@ -216,15 +288,20 @@ export class GraphView implements View {
     const every = rule(g.to - g.from, Math.max(2, Math.floor((this.width - LEFT - RIGHT) / 110)));
     // From the first mark of the reader's own clock in the window.
     const zone = new Date(g.from).getTimezoneOffset() * 60000;
-    for (let t = Math.ceil((g.from - zone) / every) * every + zone; t <= g.to; t += every) {
+    const mark = Math.ceil((g.from - zone) / every) * every + zone;
+    // The grid under it all: a line on every hour mark, and between two the
+    // fewest equal steps that keep it fine. The rows have rules of their own.
+    if (g.to > g.from) this.still.prepend(...grid({ x: 0, y: 0, width: this.width, height: this.height }, gridStep(this.x(mark + every) - this.x(mark)), this.x(mark)));
+    for (let t = mark; t <= g.to; t += every) {
       const x = Math.round(this.x(t));
       ruled.push(svg("line", { x1: x, y1: TOP - 8, x2: x, y2: this.height - 8, class: "hour" }), svg("text", { x, y: 22, class: "hour-name" }, HOUR.format(t)));
     }
-    this.rules.replaceChildren(...ruled);
+    // The folds' buttons, over the veil: they open a row at any time.
+    this.rules.replaceChildren(...ruled, ...folders);
 
     this.byBead.clear();
     this.lines.replaceChildren(
-      ...g.traces.filter((t) => this.rowY.has(endOf(t.bead.depot))).map((trace) => {
+      ...g.traces.filter((t) => this.rowY.has(endOf(t.bead.depot)) && !(t.still && this.fold.has(t.spans[0]!.row))).map((trace) => {
         const endY = this.y(endOf(trace.bead.depot), 0);
         // A line is a button too: a closed bead has no chip, so its line is
         // the only way to its card.
@@ -273,6 +350,7 @@ export class GraphView implements View {
     for (const r of this.chips.values()) r.trace = this.byBead.get(r.bead.id)?.trace;
     if (this.picked !== undefined) this.byBead.get(this.picked)?.g.classList.add("on");
     this.drawnAt = Number.NaN;
+    this.strip();
     if (this.events.length === 0) this.rules.append(svg("text", { x: LEFT, y: TOP + 60, class: "row-note" }, "The graph needs the yard's events: a snapshot with its events.json, or the live page."));
   }
 
@@ -333,8 +411,10 @@ export class GraphView implements View {
   // Where a chip belongs across the page at a time: its line's lane.
   private lane(r: Rider, at: number): number | undefined {
     // A chip of a depot not shown has no line here, and stands nowhere.
+    // Nor does one folded with the other still beads of its row.
     const span = r.trace && spanAt(r.trace, at);
-    return span && this.rowY.has(span.row) ? this.y(span.row, span.lane) : undefined;
+    if (span === undefined || !this.rowY.has(span.row) || (r.trace!.still && this.fold.has(span.row))) return undefined;
+    return this.y(span.row, span.lane);
   }
 
   show(state: State, how: How) {
