@@ -36,6 +36,13 @@ the README, `LICENSE` and `NOTICE`.
 
        YARDR_WEB=http://127.0.0.1:8791 node scripts/serve.mjs --dir dist --port 8792
 
+   With JWT mode on, the web view answers 401 without the gateway's token,
+   and `yardr status` prints the address that answers without it, the
+   local-read listener, at the end of its `web view` line
+   (`local read at 127.0.0.1:8793`). `YARDR_WEB=` names that address
+   instead, here and in the phone example below. The examples keep 8791:
+   it is `yardr web`'s default, and a yard without JWT mode answers there.
+
    It prints `signalbox: the yard, live, at http://127.0.0.1:8792/`. Open
    that in a browser. The bar says `Live` and the yard's clock; scrub back
    for the replay of the newest 2000 events. A bar that says `Demo` is not

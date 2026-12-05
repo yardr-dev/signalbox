@@ -1,6 +1,7 @@
 # Replaying a day
 
     npm run snapshot   # YARDR_WEB=http://127.0.0.1:8791 names the yard's web view
+    YARDR_WEB=http://127.0.0.1:8793 npm run snapshot   # a yard with JWT mode on: its local-read listener
     npm run dev
 
 The snapshot writes `public/snapshot/yard.json` (the yard now) and, beside
