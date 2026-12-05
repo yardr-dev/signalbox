@@ -193,10 +193,15 @@ an open bead at an end. The replay keeps them from
 ## Following a yard as it runs
 
     npm run live                          # the yard whose web view is at http://127.0.0.1:8791
+    YARDR_WEB=http://127.0.0.1:8793 npm run live   # a yard with JWT mode on: its local-read listener
     YARDR_WEB=http://127.0.0.1:9000 npm run live   # a view at another address, as for the snapshot
     npm run live -- --port 8800           # a port of your choice (a free one)
     npm run live -- --host 100.64.0.7     # an address other than this machine's own
     npm run live -- --hide notes          # heads alone on a card; body, events, title hide too
+
+With JWT mode on, the web view answers 401 without the gateway's token, and
+`yardr status` prints the address that answers without it, the local-read
+listener, at the end of its `web view` line (`local read at 127.0.0.1:8793`).
 
 `npm run live` builds the page and starts `scripts/serve.mjs`, which prints
 the page's address: on 127.0.0.1 and a free port unless told otherwise. The

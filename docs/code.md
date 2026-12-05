@@ -3,7 +3,9 @@
 - `scripts/snapshot.sh` writes `public/snapshot/yard.json` and `events.json`
   beside it from the yard's web view (`npm run snapshot`, with `YARDR_WEB=` to name a
   view that is not at `http://127.0.0.1:8791`: it runs no command of yardr's
-  either, so `yardr web serve` has to run), and `quota.json` beside them from `aiquokka --json`
+  either, so `yardr web serve` has to run; a yard with JWT mode on is read at its
+  local-read listener, `YARDR_WEB=http://127.0.0.1:8793`, whose address
+  `yardr status` prints), and `quota.json` beside them from `aiquokka --json`
   (`AIQUOKKA=`): the silos' levels. Without `aiquokka` there is no
   `quota.json`, and one from an earlier snapshot is removed. `public/snapshot/`
   is your own yard: it is not tracked, the page plays it before the demo,
