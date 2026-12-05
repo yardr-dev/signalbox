@@ -54,7 +54,7 @@ function way(l: Line): string {
 
 export class PlanView implements View {
   private yard: Yard | undefined;
-  private readonly root = svg("svg", { class: "plan", role: "img", "aria-label": "The yard as a plan of its tracks" });
+  private readonly root = svg("svg", { class: "plan", role: "group", "aria-label": "The yard as a plan of its tracks" });
   // The stages' names, in a strip of their own that stays at the top of the
   // sheet when the plan is scrolled down, and goes sideways with it.
   private readonly names = svg("svg", { class: "plan stages", "aria-hidden": "true" });

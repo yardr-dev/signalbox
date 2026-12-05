@@ -30,6 +30,24 @@ const AGAIN = 2000;
 // An hour of the yard, in the reader's own time.
 const HOUR = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
+// A line or chip of another depot than the one picked: dimmed, and out of
+// the keyboard's and the screen reader's way as it is out of the pointer's.
+function stepBack(g: SVGGElement, out: boolean) {
+  g.classList.toggle("off", out);
+  g.setAttribute("tabindex", out ? "-1" : "0");
+  if (out) g.setAttribute("aria-hidden", "true");
+  else g.removeAttribute("aria-hidden");
+}
+
+// What a screen reader says of a line: whose it is and how it ended.
+export function traceLabel(trace: Trace): string {
+  const { bead } = trace;
+  const head = bead.title === undefined ? bead.id : `${bead.id}, ${bead.title}`;
+  if (trace.landed !== undefined) return `${head}, landed ${HOUR.format(trace.landed)}`;
+  if (trace.closed !== undefined) return `${head}, closed ${HOUR.format(trace.closed)}`;
+  return `${head}, ${bead.stage}`;
+}
+
 interface Rider {
   g: SVGGElement;
   bead: Bead;
@@ -50,7 +68,7 @@ export class GraphView implements View {
   // The time the drawing runs to, and the last the page said.
   private until = 0;
   private clock: Clock | undefined;
-  private readonly root = svg("svg", { class: "graph", role: "img", "aria-label": "The yard's day as a graph of its beads through the stages" });
+  private readonly root = svg("svg", { class: "graph", role: "group", "aria-label": "The yard's day as a graph of its beads through the stages" });
   private readonly still = svg("g");
   private readonly lines = svg("g", { class: "traces" });
   private readonly veil = svg("rect", { class: "veil" });
@@ -80,6 +98,8 @@ export class GraphView implements View {
   lay(yard: Yard) {
     this.yard = yard;
     this.stale = true;
+    // A snapshot can drop the depot the reader picked: then show them all.
+    if (this.depot !== undefined && !yard.depots.some((d) => d.name === this.depot)) this.depot = undefined;
     this.filter.replaceChildren(
       ...[undefined, ...yard.depots.map((d) => d.name)].map((name) => {
         const b = document.createElement("button");
@@ -102,11 +122,12 @@ export class GraphView implements View {
     this.stale = true;
   }
 
-  // The depot the reader picked: the other depots' lines and chips step back.
+  // The depot the reader picked: the other depots' lines and chips step back,
+  // and out of the keyboard's way as they are out of the pointer's.
   private sift() {
     const off = (bead: Bead) => this.depot !== undefined && bead.depot !== this.depot;
-    for (const { trace, g } of this.byBead.values()) g.classList.toggle("off", off(trace.bead));
-    for (const r of this.chips.values()) r.g.classList.toggle("off", off(r.bead));
+    for (const { trace, g } of this.byBead.values()) stepBack(g, off(trace.bead));
+    for (const r of this.chips.values()) stepBack(r.g, off(r.bead));
   }
 
   private x(at: number): number {
@@ -220,7 +241,9 @@ export class GraphView implements View {
     this.byBead.clear();
     this.lines.replaceChildren(
       ...g.traces.map((trace) => {
-        const group = svg("g", { class: "trace" });
+        // A line is a button too: a closed bead has no chip, so its line is
+        // the only way to its card.
+        const group = svg("g", { class: "trace", tabindex: 0, role: "button", "aria-label": traceLabel(trace) });
         group.dataset.bead = trace.bead.id;
         // One way through every span, level and then a step to the next.
         let d = "";
@@ -251,6 +274,13 @@ export class GraphView implements View {
         group.addEventListener("pointerenter", (e) => this.pick(trace.bead.id, e));
         group.addEventListener("pointermove", (e) => this.pick(trace.bead.id, e));
         group.addEventListener("pointerleave", () => this.pick(undefined));
+        group.addEventListener("focus", () => this.pick(trace.bead.id));
+        group.addEventListener("blur", () => this.pick(undefined));
+        group.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          this.page.open(this.standing(trace));
+        });
         this.byBead.set(trace.bead.id, { trace, g: group });
         return group;
       }),
@@ -343,7 +373,8 @@ export class GraphView implements View {
       }
       r.bead = bead;
       const off = this.depot !== undefined && bead.depot !== this.depot;
-      r.g.setAttribute("class", `chip ${tone(this.yard, flowOf(this.yard, bead), bead)}${r.g.classList.contains("fresh") ? " fresh" : ""}${off ? " off" : ""}`);
+      r.g.setAttribute("class", `chip ${tone(this.yard, flowOf(this.yard, bead), bead)}${r.g.classList.contains("fresh") ? " fresh" : ""}`);
+      stepBack(r.g, off);
       r.g.setAttribute("aria-label", `${bead.id}${bead.title === undefined ? "" : `, ${bead.title}`}, ${bead.stage}`);
       if (!moving || fresh) r.put = true;
     }

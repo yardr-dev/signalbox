@@ -436,6 +436,15 @@ html[data-view] #yard {
   pointer-events: none;
 }
 
+.trace:focus {
+  outline: none;
+}
+
+.trace:focus-visible .way {
+  stroke: var(--ink-50);
+  stroke-width: 2.5;
+}
+
 /* What the clock has not reached: the day still to come, under a veil. */
 .graph .veil {
   fill: var(--dusk-900);

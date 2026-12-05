@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import events from "../public/events.json";
 import snapshot from "../public/yard.json";
 import { END, graph, rows, rule, spanAt } from "../src/graph";
+import { traceLabel } from "../src/graphview";
 import { state, type Log } from "../src/replay";
 import type { Yard } from "../src/yard";
 
@@ -117,5 +118,16 @@ describe("the hours", () => {
     expect(rule(11 * hour, 12)).toBe(hour);
     expect(rule(20 * 60000, 10)).toBe(5 * 60000);
     expect(rule(90 * 24 * hour, 4)).toBe(24 * hour);
+  });
+});
+
+describe("a line's label", () => {
+  test("names its bead and says how it ended, so a closed bead can be found without its chip", () => {
+    const landed = g.traces.find((t) => t.landed !== undefined)!;
+    expect(traceLabel(landed)).toMatch(new RegExp(`^${landed.bead.id}\\b.*, landed `));
+    const closed = g.traces.find((t) => t.closed !== undefined && t.landed === undefined);
+    if (closed) expect(traceLabel(closed)).toContain(", closed ");
+    const open = g.traces.find((t) => t.landed === undefined && t.closed === undefined)!;
+    expect(traceLabel(open)).toMatch(new RegExp(`, ${open.bead.stage}$`));
   });
 });
