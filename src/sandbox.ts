@@ -15,7 +15,9 @@
 // the track: from the first stage added, the bar has a button that saves it as a
 // yardr line (src/line.ts) in a tar file (src/tar.ts), and shows the three lines
 // that unpack it, check it and install it, with a link beside the button to get
-// yardr.
+// yardr. For a shot of it the address may name a yard description served beside
+// the page and a time of its day (src/shot.ts): the page opens on that yard,
+// stood at that time and paused.
 //
 // The camera, the pan and zoom and the sun are view.ts's, which main.ts looks
 // through as well; the page takes nothing else of main.ts: no card, no board,
@@ -35,6 +37,7 @@ import { Player, SPEEDS } from "./player";
 import { line, trains, type State } from "./replay";
 import { draw, Grid, PLATFORM_HEIGHT, refuel, release, SlabMark, Stock, type Show } from "./scene";
 import { clearHoverCursor, setHoverCursor } from "./sandbox-cursor";
+import * as shot from "./shot";
 import { tar } from "./tar";
 import { dressPage, PIXEL_RATIO, SLOP, View, type Spot } from "./view";
 import "./style.css";
@@ -179,8 +182,11 @@ function plus(gap: Gap, bare: boolean): Plus {
 
 async function start() {
   const kit = await loadKit(base, undefined);
+  // A shot of the page: the address may name a yard served beside it, to open
+  // on in place of START, and a time of its day to stand at (src/shot.ts).
+  const { yard: file, at } = shot.shotOf(window.location.search);
   // The yard as the visitor has made it so far, and the day played from it.
-  let description: Description = START;
+  let description: Description = (await shot.loadYard(base, file)) ?? START;
   // Where platforms stand, by platform key: the rail's middle, on the grid
   // (src/pieces.ts). The track lays itself from the pieces through what is in
   // it, and a stage that works several beads at once has its bays on it, so
@@ -205,9 +211,17 @@ async function start() {
   let stands = plan(yard);
   let picture = draw(stands, kit);
   refuel(picture.towers, quota);
-  // The day opens at its start, and plays: there are wagons moving at once.
+  // The day opens at its start, and plays: there are wagons moving at once. A
+  // shot opens it at the time the address names, held there, which the window's
+  // ends bound as a scrub is, and before the stock is made, so that the stock
+  // stands as the day does then. The first player only: an edit plays the day
+  // again from its start.
   let player = new Player(yard, log);
   player.playing = true;
+  if (at !== undefined) {
+    player.seek(Date.parse(`${description.day}T${at}:00Z`));
+    player.playing = false;
+  }
   const stock = new Stock(plan(player.state, player.clock), kit, picture.sheds);
 
   // A plus on every gap of the track, the platforms that were added, and which

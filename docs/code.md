@@ -373,7 +373,16 @@
   label moves to the second row, beside the scrubber and the clock, so the bar
   stays two rows down to 320 px. The page stands the note above the bar by the
   bar's height, at any width.
-  It opens playing. A plus stands on every gap of the track all the
+  It opens playing, unless its address asks for a shot (`src/shot.ts`):
+  `?yard=<file>.json` names a yard description served beside the page, a bare
+  `.json` file name of the page's own folder, which the page opens on in place
+  of `START`, and `?at=HH:MM` a time of that description's day (UTC) at which
+  the replay stands, paused, held between the day's first event and its last
+  as a scrub is. What the address names that is not so is ignored, and a file
+  that cannot be read leaves `START` and one warning in the console. An edit
+  plays the day again from its start, as it does without a shot.
+  `.yardr/depot.md` says how a builder shoots it. A plus stands on every gap
+  of the track all the
   time, held up on a stem above the rail so that it lies over no platform or
   wagon, and the track that has had nothing added says what to do. A tap or a
   click on a plus (the press is a square of 48 px round it, tested on the
