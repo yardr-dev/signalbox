@@ -1,0 +1,228 @@
+{
+  "day": "2026-05-12",
+  "taken": "11:00",
+  "first": 1,
+  "depots": [
+    "sandbox"
+  ],
+  "flows": {
+    "sandbox": [
+      {
+        "name": "default",
+        "stages": [
+          {
+            "stage": "new",
+            "next": [
+              "work"
+            ]
+          },
+          {
+            "stage": "work",
+            "group": "sandbox-work",
+            "next": [
+              "merged"
+            ]
+          },
+          {
+            "stage": "merged",
+            "next": [],
+            "terminal": true
+          }
+        ]
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "sandbox-work",
+      "runner": "herdr",
+      "limit": 4,
+      "config": {
+        "kind": "claude"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "stage": "work",
+      "group": "sandbox-work",
+      "priority": 0,
+      "depot": "sandbox"
+    }
+  ],
+  "crew": [],
+  "peers": [],
+  "quota": {
+    "claude": {
+      "provider": "Claude",
+      "plan": "Max",
+      "windows": [
+        {
+          "duration_seconds": 604800,
+          "used_percent": 28
+        },
+        {
+          "duration_seconds": 18000,
+          "used_percent": 12
+        }
+      ]
+    }
+  },
+  "beads": [
+    {
+      "id": "sandbox-a3fk",
+      "title": "Say which file a parse error is in",
+      "at": "09:00",
+      "plan": [
+        "new 7",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-b7mw",
+      "title": "Print the version with --version",
+      "at": "09:01",
+      "plan": [
+        "new 6",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-c2nx",
+      "title": "Keep the last five releases",
+      "at": "09:02",
+      "plan": [
+        "new 8",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-d9pe",
+      "title": "Sort the list by name",
+      "at": "09:05",
+      "plan": [
+        "new 7",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-e4ry",
+      "title": "A man page for every command",
+      "at": "09:08",
+      "plan": [
+        "new 6",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-f8sg",
+      "title": "Honour NO_COLOR",
+      "at": "09:12",
+      "plan": [
+        "new 8",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-g1ut",
+      "title": "Exit with 2 for a wrong flag",
+      "at": "09:15",
+      "plan": [
+        "new 7",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-h6vb",
+      "title": "Say what a retry did",
+      "at": "09:19",
+      "plan": [
+        "new 6",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-j5qa",
+      "title": "Wait for the port before the release counts as up",
+      "at": "09:23",
+      "plan": [
+        "new 9",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-k2zc",
+      "title": "Quiet the banner with --quiet",
+      "at": "09:27",
+      "plan": [
+        "new 7",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-m7ld",
+      "title": "Fix the typo in the quickstart",
+      "at": "09:32",
+      "plan": [
+        "new 6",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-n3xo",
+      "title": "Export the chart as an image",
+      "at": "09:38",
+      "plan": [
+        "new 8",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-p4yb",
+      "title": "Show the exit code in the summary",
+      "at": "09:43",
+      "plan": [
+        "new 7",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-q8ts",
+      "title": "A --dry-run for the unpack step",
+      "at": "09:49",
+      "plan": [
+        "new 6",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-r2wk",
+      "title": "Name the host that holds the lock",
+      "at": "09:55",
+      "plan": [
+        "new 9",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-s6hn",
+      "title": "Say why a download was retried",
+      "at": "10:02",
+      "plan": [
+        "new 7",
+        "work 4"
+      ]
+    },
+    {
+      "id": "sandbox-t4mz",
+      "title": "Warn when the cache is a week old",
+      "at": "09:03",
+      "plan": [
+        "new 6",
+        "work 4"
+      ]
+    }
+  ],
+  "waits": [],
+  "extras": []
+}

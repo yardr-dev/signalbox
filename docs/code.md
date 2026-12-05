@@ -381,6 +381,13 @@
   as a scrub is. What the address names that is not so is ignored, and a file
   that cannot be read leaves `START` and one warning in the console. An edit
   plays the day again from its start, as it does without a shot.
+  `src/fixtures.ts` builds the yards a shot is for, each committed as JSON in
+  `public/`, where the build copies it beside the page. `fourAtWork` is `START`
+  with an agent stage `work` that works four beads at once, and one bead more,
+  so that four sessions are at work on it at 09:12 UTC, which
+  `?yard=shot-four-at-work.json&at=09:12` opens. `test/fixtures.test.ts` holds
+  each file to its function.
+  `WRITE_FIXTURES=1 npx vitest run test/fixtures.test.ts` writes them.
   `.yardr/depot.md` says how a builder shoots it. A plus stands on every gap
   of the track all the
   time, held up on a stem above the rail so that it lies over no platform or

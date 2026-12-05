@@ -140,6 +140,7 @@ page, [docs/code.md](docs/code.md) each of these files at length.
 - `src/line.ts`, `src/tar.ts`: make the sandbox's track into a yardr line, and pack it as a tar file for the page to give away, pure.
 - `sandbox.html`, `src/sandbox.ts`: the sandbox page: a bare track, the stages a visitor adds to it, and where they put them.
 - `src/shot.ts`: what the sandbox's address asks for a shot of it, `?yard=<file>.json&at=HH:MM`: a yard description served beside the page, and a time of its day to stand at, pure but for the fetch.
+- `src/fixtures.ts`, `public/shot-four-at-work.json`: the yard a shot of four bays at work opens on, built in code and committed as a file that a test holds to the code, pure.
 - `test/`: the tests, one file for each of these it tests.
 
 ## Licence
