@@ -306,8 +306,13 @@ export interface Work {
   // Behind the platform, level with at: where the way there leaves the ground.
   gate: Point;
   // Which way on z its wagon stands from it, and so which way it looks. One at
-  // the right end of a wagon in a bay stands at its z, and looks up the page.
+  // the right end of a wagon in a bay stands at its wagon's z, and looks along
+  // x instead (looks).
   reach: 1 | -1;
+  // The point it looks at, when that is not straight up or down the page: the
+  // middle of its wagon, for one in a bay, which lies straight to its left.
+  // None for one on the rail's edge, or in the tail.
+  looks?: Point;
   // Its session ended badly: the figure sits here, and is not out.
   sat?: true;
 }
@@ -323,8 +328,13 @@ export interface Person {
   // Where its way meets the ground between the buildings and the platforms:
   // level with its place, or behind the platform it works at.
   gate: Point;
-  // Which way on z it looks: at its wagon, or down the page at the reader.
+  // Which way on z it looks: at its wagon, or down the page at the reader. A
+  // figure with looks looks there instead.
   faces: 1 | -1;
+  // The point it looks at, when that is not straight up or down the page: its
+  // wagon's middle, for a figure at a wagon in a bay; one that sat there has
+  // its back to the wagon, the mirror of that point about where it stands.
+  looks?: Point;
   // At work: the platform, and the bead.
   platform?: string;
   bead?: Bead;
@@ -914,7 +924,8 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
         // for a wagon in a bay, on that bay's track at the wagon's right end,
         // the end the camera sees, so the wagon of a bay nearer the reader
         // does not hide it, and STEP_X further right for each bay behind the
-        // first, so that the figure of a bay nearer does not either. Or at
+        // first, so that the figure of a bay nearer does not either. There the
+        // wagon lies straight to its left, and it faces it (looks). Or at
         // the platform's left end when its wagon is only counted, or stands
         // past the slab behind a train. A bead people work, and one a script
         // works, is no figure's; nor is a wagon behind a train that stands
@@ -943,6 +954,7 @@ export function layout(yard: Yard, memory: Partial<Slots> = {}, now: number = Da
             at: { x: wx, z: wz },
             gate: { x: wx, z: ground },
             reach: away === 1 ? -1 : 1,
+            ...(offRail ? { looks: { x: wagon.x, z: wagon.z } } : {}),
             ...(sat(b) ? { sat: true } : {}),
           });
         }
@@ -1074,7 +1086,9 @@ export function people(l: Layout, before: readonly Person[] = []): Person[] {
     const outfit = shed.kind === "office" ? "reviewer" : "builder";
     for (const w of all.filter((w) => w.sat)) {
       const faces = w.reach === 1 ? -1 : 1;
-      out.push({ key: satKey(w.key), outfit, group: shed.group, at: w.at, gate: w.gate, faces, platform: w.platform, bead: w.bead, sat: true });
+      // Back to its wagon, which lies along x for one in a bay as it does along z on the rail.
+      const looks = w.looks && { x: 2 * w.at.x - w.looks.x, z: w.looks.z };
+      out.push({ key: satKey(w.key), outfit, group: shed.group, at: w.at, gate: w.gate, faces, ...(looks ? { looks } : {}), platform: w.platform, bead: w.bead, sat: true });
     }
     const here = all.filter((w) => !w.sat);
     const sessions = new Map(here.map((w) => [w.key, w]));
@@ -1097,6 +1111,7 @@ export function people(l: Layout, before: readonly Person[] = []): Person[] {
         at: work?.at ?? place.at,
         gate: work?.gate ?? { x: place.at.x, z: shed.at.z - shed.away * GROUND_Z },
         faces: work?.reach ?? 1,
+        ...(work?.looks ? { looks: work.looks } : {}),
         ...(work ? { platform: work.platform, bead: work.bead } : {}),
       });
     }

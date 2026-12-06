@@ -59,6 +59,7 @@ import {
   type Slots,
 } from "../src/layout";
 import type { Point } from "../src/layout";
+import { heading } from "../src/motion";
 import { bays, GRID, half, join, PIECE } from "../src/pieces";
 import type { Bead, Flow, Yard } from "../src/yard";
 
@@ -790,6 +791,31 @@ describe("the mapping", () => {
     manual.beads.push(bead("sextant-m", { depot: "sextant", stage: "decide", group: "decisions", fault }));
     expect(layout(manual).work.find((w) => w.key === "sextant-m")).toBeUndefined();
     expect(layout(manual).vehicles.find((v) => v.key === "sextant-m")!.lamp).toBe(true);
+
+    // The same sat figure can be on a bay: it looks away from its wagon along x.
+    const bayYard: Yard = {
+      taken_at: yard.taken_at,
+      depots: [{ name: "pier", kind: "git", base: "main" }],
+      flows: [{ depot: "pier", flows: [{ name: "default", stages: [
+        { stage: "one", next: ["two"] },
+        { stage: "two", group: "pier-hands", next: ["three"] },
+        { stage: "three", terminal: true },
+      ] }] }],
+      groups: [{ name: "pier-hands", runner: "herdr", limit: 2 }],
+      routes: [{ stage: "two", depot: "pier", group: "pier-hands", priority: 10 }],
+      crew: [],
+      peers: [],
+      beads: [
+        bead("pier-a", { depot: "pier", stage: "two", group: "pier-hands", working: true, created_at: "2099-01-01T00:00:00Z" }),
+        bead("pier-b", { depot: "pier", stage: "two", group: "pier-hands", working: false, fault, created_at: "2099-01-02T00:00:00Z" }),
+      ],
+    };
+    const bayLayout = layout(bayYard, {}, undefined, {}, [], { "pier/default/two": { x: 48, z: 12 } });
+    const baySat = bayLayout.work.find((w) => w.key === "pier-b")!;
+    const bayFigure = people(bayLayout).find((p) => p.key === satKey("pier-b"))!;
+    expect(baySat.looks).toEqual({ x: baySat.at.x - END_X, z: baySat.at.z });
+    expect(bayFigure.looks).toEqual({ x: baySat.at.x + END_X, z: baySat.at.z });
+    expect(heading(bayFigure.at, bayFigure.looks!)).toBeCloseTo(0, 9);
   });
 
   test("a train is a locomotive on the train flow's track with its wagons coupled behind", () => {
@@ -1484,7 +1510,7 @@ describe("a placed track", () => {
       });
     });
 
-    test("a figure at work stands beside its wagon: at its wagon's right end on its bay's track, STEP_X further right for each bay behind the first, for a wagon in a bay, and on the slab's edge, level with it, for a wagon on the rail", () => {
+    test("a figure at work stands beside its wagon: at its wagon's right end on its bay's track, STEP_X further right for each bay behind the first, and facing it, for a wagon in a bay, and on the slab's edge, level with it, for a wagon on the rail", () => {
       // pier-a to pier-d at work, oldest first: the first bays have them, and with fewer bays than sessions the rest stand behind on the rail, where slots 1 and 2 are.
       for (const limit of [2, 3, 4]) {
         const y = crewed(limit);
@@ -1505,10 +1531,19 @@ describe("a placed track", () => {
           expect(w.at.z, why).toBe(bay ? p.bays![i]!.z : p.at.z - WORK_Z);
           // A figure in a bay stands on its bay's straight, which ends PIECE right of the platform's middle, with its feet (0.2 either side) too: not on the turnout past it.
           if (bay) expect(w.at.x + 0.2, why).toBeLessThanOrEqual(p.at.x + PIECE);
-          // Its gate is level with it, behind the platform; it looks up the page, as it does on the rail.
+          // Its gate is level with it, behind the platform.
           expect(w.gate, why).toEqual({ x: w.at.x, z: rail + SHED_Z - GROUND_Z });
           expect(w.reach, why).toBe(-1);
+          // In a bay its wagon lies straight to its left at its own z, and it looks at the wagon's middle: a half turn from along x (heading says -PI, as atan2 of -0 does). On the rail it has no point to look at.
+          if (bay) {
+            expect(w.looks, why).toEqual(where(l, w.key));
+            expect(Math.abs(heading(w.at, w.looks!)), why).toBeCloseTo(Math.PI, 9);
+          } else expect(w.looks, why).toBeUndefined();
         });
+        // The people have it as their figures at work do: one in a bay looks at its wagon, one on the rail has no point. A place is drawn for each of the group's limit, so not every session has a figure.
+        const crew = people(l).filter((p) => p.bead !== undefined);
+        for (const p of crew) expect(p.looks, `limit ${limit}, ${p.bead!.id}`).toEqual(figures.find((w) => w.key === p.bead!.id)!.looks);
+        expect(crew.some((p) => p.looks !== undefined), `limit ${limit}`).toBe(true);
       }
     });
   });

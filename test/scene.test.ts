@@ -2428,6 +2428,18 @@ describe("the stock of a placed track", () => {
       expect(Math.max(...seen.map((s) => 12 - s.z))).toBeCloseTo(1.5, 1);
     });
 
+    test("a figure at its wagon in a bay is turned to it, left along the track, where the one on the rail looks up the page; one that sat there has its back to it", () => {
+      const worked = (b: Bead): Bead => ({ ...b, group: "pier-hands", working: true });
+      const turned = (stock: Stock, id: string) => stock.root.children.find((o) => o.userData.crew === true && (o.userData.bead as Bead | undefined)?.id === id)!.rotation.y;
+      // a is at the rail's own front, b in bay 1, at its wagon's right end. A half turn is -PI here, as heading gives it.
+      const busy = new Stock(there(3, worked(first), worked(second)), kit);
+      expect(turned(busy, "a")).toBeCloseTo(Math.PI / 2);
+      expect(Math.abs(turned(busy, "b"))).toBeCloseTo(Math.PI);
+      // b's session ended badly: it sits there with its back to the wagon, looking right along the track.
+      const sat = new Stock(there(3, worked(first), { ...worked(second), working: false, fault: { kind: "stalled", at: "2000-01-01T14:02:00Z" } }), kit);
+      expect(turned(sat, "b")).toBeCloseTo(0);
+    });
+
     test("a stage that could work more bays than are drawn says so: +2 bays for six at once", () => {
       for (const [limit, said] of [[6, ["+2 bays"]], [5, ["+1 bays"]], [4, []], [2, []]] as const) {
         const stock = new Stock(there(limit, first, second), kit);

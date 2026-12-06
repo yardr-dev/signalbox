@@ -212,7 +212,11 @@
   beside its wagon: on the slab's edge, level with it, for a wagon on the
   rail, and at the right end of a wagon in a bay, on the bay's track, the end
   the camera sees, `STEP_X` further right for each bay behind the first, so
-  that the figure of the bay in front does not stand over it.
+  that the figure of the bay in front does not stand over it. A figure in a
+  bay faces its wagon, which lies straight to its left along the track:
+  `looks` is the wagon's middle, and one that sat there has its back to it.
+  One on the rail has no `looks`: it looks up the page at its wagon, and sits
+  with its back to it.
 - `src/pieces.ts`: the track pieces on a grid of 1.5, pure, with no three.js:
   a straight under each platform, and quarter turns of one radius, 4.5. The
   rule says which offsets between two platforms they can join: level (a

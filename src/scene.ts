@@ -1001,9 +1001,10 @@ interface Walker extends Mover {
   stride: number;
 }
 
-// The turn that makes a figure look up or down the page.
-function facing(faces: 1 | -1): number {
-  return (-faces * Math.PI) / 2;
+// The turn that makes a figure look at the point it looks at, or else up or
+// down the page.
+function facing(p: Person): number {
+  return p.looks ? heading(p.at, p.looks) : (-p.faces * Math.PI) / 2;
 }
 
 // Falling snow under the snowflake theme: one Points object of FLAKES flakes
@@ -1460,7 +1461,7 @@ export class Stock {
   // A figure for a person, standing where the person does.
   private figure(p: Person): Walker {
     const { object, clips } = this.kit.figure(p.outfit, hash(p.key));
-    const walker: Walker = { object, size: 1, person: p, heading: facing(p.faces), steps: [], actions: {}, stride: 1 };
+    const walker: Walker = { object, size: 1, person: p, heading: facing(p), steps: [], actions: {}, stride: 1 };
     const hat = object.getObjectByName(HAT);
     if (hat) walker.hat = hat;
     if (Object.keys(clips).length > 0) {
@@ -1493,7 +1494,7 @@ export class Stock {
         return PLATFORM_HEIGHT * Math.min(1, (far - Math.hypot(at.x - s.at.x, at.z - s.at.z)) / STEP);
       }),
     );
-    const towards = !moving ? facing(w.person.faces) : gone > 1e-6 ? heading(was, at) : w.heading;
+    const towards = !moving ? facing(w.person) : gone > 1e-6 ? heading(was, at) : w.heading;
     w.heading = Number.isFinite(dt) ? turn(w.heading, towards, TURN * dt) : towards;
     w.object.rotation.y = w.heading;
     if (w.hat) w.hat.visible = moving || !w.person.sat;
