@@ -15,8 +15,8 @@
 // a page shows its clock in its reader's own time, so `#clock` then reads as the `at` of
 // the sandbox's address does.
 //
-// The tabs share one Chrome profile and one origin, so what a page keeps in its localStorage
-// (a tap on the night switch is kept) is there for the cases after it.
+// Each case is a private window, a browser context of its own: what a page keeps in its storage
+// (a tap on the night switch is kept) is gone with the case, and the next page does not find it.
 //
 // Run it under `env -i` with HOME (a directory of its own) and PATH set, so that the
 // Chrome it starts has nothing of your session's: .yardr/depot.md has a line to copy.
@@ -26,7 +26,8 @@
 //   chrome   the Chrome to start: this, else $CHROME, else the macOS path. The first of
 //            them that is named is the one used, and it has to be there.
 //   profile  Chrome's profile directory. Without one it is a temporary directory, removed
-//            at the end. A profile named here is never removed.
+//            at the end. A profile named here is never removed, and keeps Chrome's own state
+//            for the next run, but no page's storage: every case is a private window.
 //   shots    the directory for the PNGs the cases ask for (default: the one `out` is in).
 //   roots    the built directories to serve, each under a name: { "dist": "dist" }.
 //   out      the result file.
@@ -514,11 +515,12 @@ async function connect(url) {
 }
 
 // One case, in a tab of its own so that the touch emulation of one cannot reach the next: its
-// row of the result.
+// row of the result. Each case is a private window too, so storage does not cross between cases.
 async function measure(c, cdp, url, shots) {
   const { send, once } = cdp;
-  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const { browserContextId } = await send("Target.createBrowserContext");
   try {
+    const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const page = (method, params) => send(method, params, sessionId);
     const evaluate = async (expression) => {
@@ -604,7 +606,8 @@ async function measure(c, cdp, url, shots) {
     }
     return row;
   } finally {
-    await send("Target.closeTarget", { targetId }).catch(() => {});
+    // Disposing of the context closes its tab too.
+    await send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
   }
 }
 
