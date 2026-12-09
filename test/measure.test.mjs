@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
-import { check, chromePath, render, report, rowsOf } from "../contrib/measure/measure.mjs";
+import { check, chromePath, overlapsOf, render, report, rowsOf } from "../contrib/measure/measure.mjs";
 
 // A box by its edges, as the page gives them: left, top, right, bottom.
 const box = (l, t, r, b) => ({ l, t, r, b, w: Math.round((r - l) * 10) / 10, h: Math.round((b - t) * 10) / 10 });
@@ -38,13 +38,56 @@ describe("rowsOf", () => {
   });
 });
 
+describe("overlapsOf", () => {
+  test("boxes that share more than layout's rounding both across and down overlap, by their numbers from 1", () => {
+    // Three labels of the main page's yard at 1280px wide: wharf.dev stands over the corner of
+    // default (5.2px down) and over the left of backlog. Default and backlog share 1.5px down but
+    // stand 4.3px apart across, so they do not overlap.
+    const labels = [box(370.3, 465.8, 460.9, 489.3), box(360.6, 484.1, 416, 501.7), box(420.3, 469.3, 476.5, 485.6)];
+    expect(overlapsOf(labels)).toEqual([
+      [1, 2],
+      [1, 3],
+    ]);
+    // Every pair of three that all overlap, the first number the lower, in document order.
+    expect(overlapsOf([box(0, 0, 10, 10), box(5, 5, 15, 15), box(8, 8, 20, 20)])).toEqual([
+      [1, 2],
+      [1, 3],
+      [2, 3],
+    ]);
+  });
+
+  test("boxes that touch, or share no more than layout's rounding, do not overlap; a box inside another does", () => {
+    // Side by side, one above the other, and corner to corner.
+    expect(overlapsOf([box(0, 0, 10, 48), box(10, 0, 20, 48)])).toEqual([]);
+    expect(overlapsOf([box(0, 0, 10, 48), box(0, 48, 10, 60)])).toEqual([]);
+    expect(overlapsOf([box(0, 0, 10, 48), box(10, 48, 20, 60)])).toEqual([]);
+    // Half a pixel across, or down, is the rounding; more is not.
+    expect(overlapsOf([box(0, 0, 10, 48), box(9.5, 0, 20, 48)])).toEqual([]);
+    expect(overlapsOf([box(0, 0, 10, 48), box(0, 47.5, 10, 60)])).toEqual([]);
+    expect(overlapsOf([box(0, 0, 10, 48), box(9.4, 0, 20, 48)])).toEqual([[1, 2]]);
+    expect(overlapsOf([box(0, 0, 10, 48), box(0, 47.4, 10, 60)])).toEqual([[1, 2]]);
+    // Across alone is not enough: the boxes are in one column and two rows.
+    expect(overlapsOf([box(0, 0, 10, 20), box(5, 30, 15, 50)])).toEqual([]);
+    expect(overlapsOf([box(0, 0, 100, 100), box(10, 10, 20, 20)])).toEqual([[1, 2]]);
+  });
+
+  test("an item with no box never overlaps, and still has its number", () => {
+    expect(overlapsOf([])).toEqual([]);
+    expect(overlapsOf([null, null])).toEqual([]);
+    expect(overlapsOf([null, box(0, 0, 10, 10), null, box(0, 0, 10, 10)])).toEqual([[2, 4]]);
+  });
+});
+
 // What the page's side of the script answers, as the sandbox's bar gave it at 375px wide with
 // touch, cut to four items.
 const c = { build: "dist", page: "sandbox.html", w: 375, h: 700, touch: true, target: "#bar" };
 const got = (over = {}) => ({
   window: { w: 375, h: 700 },
   coarse: true,
-  target: { matches: 1, box: box(0, 602.4, 375, 700), scrollWidth: 375, clientWidth: 375, overflowX: "visible" },
+  dark: false,
+  clock: "Tue 09:12:00 AM",
+  url: "http://127.0.0.1:60000/dist/sandbox.html?yard=shot-four-at-work.json&at=09:12",
+  target: { matches: 1, box: box(0, 602.4, 375, 700), scrollWidth: 375, clientWidth: 375, overflowX: "visible", class: "" },
   items: [
     { item: 'button#play "Pause"', box: box(12, 611.4, 68.2, 659.4) },
     { item: 'span#demo "Made up"', box: box(12, 667.4, 83, 691) },
@@ -55,12 +98,15 @@ const got = (over = {}) => ({
 });
 
 describe("report", () => {
-  test("a row has the target's box and scroll numbers, and each item with the row it stands in", () => {
+  test("a row has the target's box, scroll numbers and class, each item with the row it stands in, and what the page read of its scheme, clock and address", () => {
     expect(report(c, got())).toEqual({
       case: c,
       window: { w: 375, h: 700 },
       coarse: true,
-      target: { matches: 1, l: 0, t: 602.4, r: 375, b: 700, w: 375, h: 97.6, scrollWidth: 375, clientWidth: 375, overflowX: "visible" },
+      dark: false,
+      clock: "Tue 09:12:00 AM",
+      url: "http://127.0.0.1:60000/dist/sandbox.html?yard=shot-four-at-work.json&at=09:12",
+      target: { matches: 1, l: 0, t: 602.4, r: 375, b: 700, w: 375, h: 97.6, scrollWidth: 375, clientWidth: 375, overflowX: "visible", class: "" },
       rows: 2,
       items: [
         { item: 'button#play "Pause"', l: 12, t: 611.4, r: 68.2, b: 659.4, w: 56.2, h: 48, row: 1 },
@@ -69,7 +115,22 @@ describe("report", () => {
         { item: "output#event", row: 0 },
       ],
       outside: [],
+      overlaps: [],
     });
+    // A page with no #clock says null, not nothing; the target's class and the scheme are the page's.
+    const night = report(c, got({ clock: null, dark: true, target: { ...got().target, class: "far night" } }));
+    expect(night).toMatchObject({ clock: null, dark: true, target: { class: "far night" } });
+  });
+
+  test("the items that overlap are named by their numbers, and one with no box is in no pair", () => {
+    const items = [
+      { item: "a", box: box(370.3, 465.8, 460.9, 489.3) },
+      { item: "b", box: box(360.6, 484.1, 416, 501.7) },
+      { item: "c", box: null },
+      { item: "d", box: box(500, 465.8, 560, 489.3) },
+    ];
+    expect(report(c, got({ items })).overlaps).toEqual([[1, 2]]);
+    expect(report(c, got({ items: items.slice(2) })).overlaps).toEqual([]);
   });
 
   test("an item past an edge of the window is named with the edges, and an item with no box is never outside", () => {
@@ -104,13 +165,24 @@ describe("report", () => {
     expect(report(c, got())).not.toHaveProperty("end");
   });
 
-  test("the input the page took is read back: touch that did not take, or a mouse that reads coarse, is an error", () => {
+  test("the input the page took is read back: touch or a scheme that did not take, or a mouse that reads coarse, is an error", () => {
     expect(report(c, got({ coarse: true }))).not.toHaveProperty("error");
     expect(report({ ...c, touch: undefined }, got({ coarse: false }))).not.toHaveProperty("error");
     expect(report(c, got({ coarse: false })).error).toBe("touch is on, but the page reads (pointer: coarse) as false: the emulation did not take");
     expect(report({ ...c, touch: undefined }, got({ coarse: true })).error).toBe("touch is off, but the page reads (pointer: coarse) as true");
     // The row still holds what was measured, to look at.
     expect(report(c, got({ coarse: false }))).toMatchObject({ coarse: false, rows: 2 });
+    // A colour scheme is read back as dark: what matchMedia says of prefers-color-scheme.
+    expect(report({ ...c, scheme: "dark" }, got({ dark: true }))).not.toHaveProperty("error");
+    expect(report({ ...c, scheme: "light" }, got({ dark: false }))).not.toHaveProperty("error");
+    expect(report({ ...c, scheme: "dark" }, got({ dark: false })).error).toBe("scheme is dark, but the page reads (prefers-color-scheme: dark) as false: the emulation did not take");
+    expect(report({ ...c, scheme: "light" }, got({ dark: true })).error).toBe("scheme is light, but the page reads (prefers-color-scheme: dark) as true: the emulation did not take");
+    // With no scheme asked for, the system's is no error, whichever it is.
+    expect(report(c, got({ dark: true }))).not.toHaveProperty("error");
+    // Two inputs that did not take are both said: the second does not hide the first.
+    expect(report({ ...c, scheme: "dark" }, got({ coarse: false, dark: false })).error).toBe(
+      "touch is on, but the page reads (pointer: coarse) as false: the emulation did not take; scheme is dark, but the page reads (prefers-color-scheme: dark) as false: the emulation did not take",
+    );
   });
 });
 
@@ -121,6 +193,12 @@ describe("render", () => {
     expect(lines.filter((line) => line.includes('"item"'))).toHaveLength(4);
     expect(lines.length).toBeLessThan(25);
     expect(JSON.parse(render([row]))).toEqual([row]);
+    // Each pair of items that overlap is a line of its own too, and not four.
+    const crossed = report(c, got({ items: [{ item: "a", box: box(0, 0, 10, 10) }, { item: "b", box: box(5, 5, 15, 15) }, { item: "c", box: box(8, 8, 20, 20) }] }));
+    const pairs = render([crossed]).split("\n").map((line) => line.trim());
+    expect(pairs).toContain("[ 1, 2 ],");
+    expect(pairs).toContain("[ 2, 3 ]");
+    expect(JSON.parse(render([crossed]))).toEqual([crossed]);
   });
 
   test("keeps a label that holds braces, brackets, quotes and a newline, which the join of lines has to leave alone", () => {
@@ -144,11 +222,16 @@ describe("check", () => {
   // The spec with its one case changed.
   const withCase = (change) => spec({ cases: [{ ...spec().cases[0], ...change }] });
   const gone = (page) => `case 1: no page ${page} in ${dist}`;
+  const schemeBad = 'case 1: scheme is not "light" or "dark"';
+  const scrubBad = "case 1: scrub is not a whole number of milliseconds, 0 or more";
+  const zoomBad = "case 1: zoom is not { x, y, deltaY }: a point of the window, and a turn of the wheel that is not 0";
+  const tapBad = "case 1: tap is not { x, y } or { item, dx?, dy? }: a point of the window, or a CSS selector and the offset from its centre";
 
   test("a spec that can run has no problems", () => {
     expect(check(spec())).toEqual([]);
     // Every key a spec and a case may have; a query after the page; a query alone, which is
-    // the build's index; and a page with a slash before it.
+    // the build's index; and a page with a slash before it. A tap is a point or an item, with
+    // or without an offset, and a point need not be whole.
     expect(
       check({
         chrome: "/a/chrome",
@@ -157,9 +240,24 @@ describe("check", () => {
         roots: { dist },
         out: join(dir, "result.json"),
         cases: [
-          { build: "dist", page: "sandbox.html?x=1#y", w: 375, h: 700, touch: true, target: "#bar", items: "#bar button", scroll: true, shot: "a.png", shotEnd: "b.png" },
-          { build: "dist", page: "?theme=night", w: 1280, h: 800, touch: false, target: "#bar" },
-          { build: "dist", page: "/index.html", w: 1280, h: 800, target: "#bar" },
+          {
+            build: "dist",
+            page: "sandbox.html?x=1#y",
+            w: 375,
+            h: 700,
+            touch: true,
+            scheme: "dark",
+            scrub: 3600000,
+            zoom: { x: 640, y: 400, deltaY: -3000 },
+            tap: { item: "#arrivals", dx: 4, dy: -4 },
+            target: "#bar",
+            items: "#bar button",
+            scroll: true,
+            shot: "a.png",
+            shotEnd: "b.png",
+          },
+          { build: "dist", page: "?theme=night", w: 1280, h: 800, touch: false, scheme: "light", scrub: 0, tap: { x: 12.5, y: 400 }, target: "#bar" },
+          { build: "dist", page: "/index.html", w: 1280, h: 800, tap: { item: "#arrivals" }, target: "#bar" },
         ],
       }),
     ).toEqual([]);
@@ -178,11 +276,27 @@ describe("check", () => {
     ["a height of nothing", withCase({ h: 0 }), ["case 1: h is not a whole number of pixels, 1 or more"]],
     ["a touch that is a word", withCase({ touch: "yes" }), ["case 1: touch is not true or false"]],
     ["a scroll that is a number", withCase({ scroll: 1 }), ["case 1: scroll is not true or false"]],
+    ["a scheme that is a word", withCase({ scheme: "blue" }), [schemeBad]],
+    ["a scheme that is not a string", withCase({ scheme: true }), [schemeBad]],
+    ["a scrub that is not whole", withCase({ scrub: 1500.5 }), [scrubBad]],
+    ["a scrub before the start", withCase({ scrub: -1000 }), [scrubBad]],
+    ["a scrub that is a string", withCase({ scrub: "3600000" }), [scrubBad]],
+    ["a zoom with no deltaY", withCase({ zoom: { x: 640, y: 400 } }), [zoomBad]],
+    ["a zoom of a wheel that does not turn", withCase({ zoom: { x: 640, y: 400, deltaY: 0 } }), [zoomBad]],
+    ["a zoom at a point before the window", withCase({ zoom: { x: -1, y: 400, deltaY: -100 } }), [zoomBad]],
+    ["a zoom with a key that is a typo", withCase({ zoom: { x: 640, y: 400, deltaY: -100, deltay: -100 } }), [zoomBad]],
+    ["a zoom that is a number", withCase({ zoom: -3000 }), [zoomBad]],
+    ["a tap with no point and no item", withCase({ tap: {} }), [tapBad]],
+    ["a tap with one coordinate", withCase({ tap: { x: 4 } }), [tapBad]],
+    ["a tap with a point and an item", withCase({ tap: { x: 1, y: 2, item: "#arrivals" } }), [tapBad]],
+    ["a tap on an item that is empty", withCase({ tap: { item: " " } }), [tapBad]],
+    ["a tap on an item with an offset that is a word", withCase({ tap: { item: "#arrivals", dx: "4" } }), [tapBad]],
+    ["a tap that is a selector", withCase({ tap: "#arrivals" }), [tapBad]],
     ["items that are empty", withCase({ items: "" }), ["case 1: items is not a CSS selector"]],
     ["a shot in a directory", withCase({ shot: "a/b.png" }), ["case 1: shot is not a file name ending in .png"]],
     ["a shotEnd that is no png", withCase({ shotEnd: "b.jpg" }), ["case 1: shotEnd is not a file name ending in .png"]],
     ["a shot that goes up", withCase({ shot: "../a.png" }), ["case 1: shot is not a file name ending in .png"]],
-    ["a key of a case that is a typo", withCase({ tuch: true }), ['case 1: unknown key "tuch" (build, page, w, h, touch, target, items, scroll, shot, shotEnd)']],
+    ["a key of a case that is a typo", withCase({ tuch: true }), ['case 1: unknown key "tuch" (build, page, w, h, touch, scheme, scrub, zoom, tap, target, items, scroll, shot, shotEnd)']],
     ["a case that is not an object", spec({ cases: ["x"] }), ["case 1: not an object"]],
     ["a spec with no out", spec({ out: undefined }), ["spec: no out (the file the result is written to)"]],
     ["a spec with no cases", spec({ cases: [] }), ["spec: no cases"]],

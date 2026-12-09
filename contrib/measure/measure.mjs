@@ -6,9 +6,17 @@
 // It serves the built directories of the spec on a free loopback port and starts one
 // headless Chrome. For each case it opens the page at the case's size, in a tab of its
 // own, and reads one element, the target, and what is in it, the items: where each one
-// stands, which row of the wrapped items it is in, whether the target scrolls, and what
-// lies outside the window. Node 22 or newer, no dependencies. It stops Chrome and the
-// server itself, at the end and on SIGINT or SIGTERM.
+// stands, which row of the wrapped items it is in, whether the target scrolls, which
+// items overlap, and what lies outside the window. Before it reads, a case can set the
+// colour scheme, scrub the replay, zoom at a point and tap. Node 22 or newer, no
+// dependencies. It stops Chrome and the server itself, at the end and on SIGINT or SIGTERM.
+//
+// Every case runs in UTC, whatever zone the machine is in (Emulation.setTimezoneOverride):
+// a page shows its clock in its reader's own time, so `#clock` then reads as the `at` of
+// the sandbox's address does.
+//
+// The tabs share one Chrome profile and one origin, so what a page keeps in its localStorage
+// (a tap on the night switch is kept) is there for the cases after it.
 //
 // Run it under `env -i` with HOME (a directory of its own) and PATH set, so that the
 // Chrome it starts has nothing of your session's: .yardr/depot.md has a line to copy.
@@ -24,18 +32,35 @@
 //   out      the result file.
 //
 // A case is:
-//   { build, page, w, h, touch?, target, items?, scroll?, shot?, shotEnd? }
+//   { build, page, w, h, touch?, scheme?, scrub?, zoom?, tap?, target, items?, scroll?, shot?, shotEnd? }
 //   build    the name of a root.
 //   page     a file of that build, `sandbox.html`, with a query after it if the page takes one.
 //   w, h     the window, in CSS pixels.
 //   touch    true: mobile emulation with touch on, so that `(pointer: coarse)` is true.
 //            Otherwise a mouse.
+//   scheme   "light" or "dark": what the page reads (prefers-color-scheme) as, set before it
+//            loads. Without it the page reads the system's.
+//   scrub    whole milliseconds after the replay's start: #scrub is set to it and gets an input
+//            event. The range has to take it as it is, so a number past its max, or between two
+//            of its steps, is an error that says what the range is.
+//   zoom     { x, y, deltaY }: a turn of the wheel at the point x, y of the window (CSS px from
+//            its top left), sent to the element that stands there. Negative deltaY zooms in.
+//   tap      { x, y } or { item, dx?, dy? }: a touch (with `touch`) or a click of the left
+//            button of the mouse at a point: x, y, or the centre of the first element that the
+//            selector item matches, moved by dx and dy (0 if not given). The item gets 10 s to
+//            have a box, and one that lies out of the window, in a bar that scrolls, is scrolled
+//            in by as little as it takes.
 //   target   a CSS selector for the element to measure (the first one it matches).
 //   items    a CSS selector, run inside the target, for the boxes to read.
 //            Default: the target's children.
 //   scroll   true: also scroll the target to its end, and say where the last item lies.
 //   shot     a PNG file name: a screenshot of the window.
 //   shotEnd  a PNG file name: the same, with the target scrolled to its end.
+// A case with scrub, zoom or tap waits for the page to say it is ready (body[data-ready], which
+// both pages set last, once their listeners are on) and settles: the fonts are in, two frames have
+// gone and 250 ms. Then it does them in that order, settling after each. The target is waited for
+// after them, for it may show only after a tap (the arrivals board). A case with none of them
+// does not wait for body[data-ready].
 //
 // The result is a JSON array with one row for each case, in order. A row has:
 //   case     the case as given.
@@ -44,24 +69,33 @@
 //            height grows with it: 981 x 1830 for a window of 375 x 700. What lies outside
 //            is judged against this window.
 //   coarse   matchMedia("(pointer: coarse)").matches, read back from the page.
-//   target   { matches, l, t, r, b, w, h, scrollWidth, clientWidth, overflowX }: how many
-//            elements the selector matched, the box of the first (edges and size in px,
-//            from the window's top left), its scroll and client widths, and its computed
-//            overflow-x. scrollWidth is larger than clientWidth with `overflow: visible`
-//            too, so it does not say that the target scrolls: `end` does.
+//   dark     matchMedia("(prefers-color-scheme: dark)").matches, read back from the page.
+//   clock    the text of #clock after the case's actions, or null where the page has none.
+//   url      location.href after the case's actions: the address the page ended on.
+//   target   { matches, l, t, r, b, w, h, scrollWidth, clientWidth, overflowX, class }: how
+//            many elements the selector matched, the box of the first (edges and size in px,
+//            from the window's top left), its scroll and client widths, its computed
+//            overflow-x, and its class attribute ("" if it has none). scrollWidth is larger
+//            than clientWidth with `overflow: visible` too, so it does not say that the target
+//            scrolls: `end` does.
 //   rows     how many rows the items stand in.
 //   items    { item, l, t, r, b, w, h, row } for each item, in document order. Rows count
 //            from 1 at the top. Row 0 is an item with no box (display: none), and it has
 //            no edges.
 //   outside  { item, sides } for each item that lies past an edge of the window. sides is
 //            left, right, top or bottom, one string.
+//   overlaps [i, j] for each pair of items whose boxes share more than half a pixel both across
+//            and down, by the numbers of the items (1 for the first, in document order). Boxes
+//            that touch do not overlap, an item with no box overlaps none, and an item that
+//            lies inside another overlaps it.
 //   end      with `scroll`: { scrollLeft, last, l, t, r, b, w, h, inside }. scrollLeft is
 //            where the target stood after it was set to its end: 0 means it does not
 //            scroll. last is the last item that has a box, and inside is whether it lies
 //            in the window then.
 //   error    why the case could not be measured, or measured wrong (touch was asked for
-//            and the page reads a mouse, or the other way round). The other cases still
-//            run.
+//            and the page reads a mouse, or the other way round; a scheme was asked for and
+//            the page reads the other: each is said, with "; " between). The other cases
+//            still run.
 // The exit code is 0 when every case was measured, 1 when one was not or Chrome would not
 // start, and 2 when the spec is wrong, which is said before Chrome starts.
 //
@@ -107,7 +141,7 @@ const FLAGS = [
 ];
 
 const SPEC_KEYS = ["chrome", "profile", "shots", "roots", "out", "cases"];
-const CASE_KEYS = ["build", "page", "w", "h", "touch", "target", "items", "scroll", "shot", "shotEnd"];
+const CASE_KEYS = ["build", "page", "w", "h", "touch", "scheme", "scrub", "zoom", "tap", "target", "items", "scroll", "shot", "shotEnd"];
 
 // What a built page asks for, by the end of its name. A file of another kind goes out as bytes,
 // which a browser will not run as a script or read as a style sheet.
@@ -131,11 +165,11 @@ const TYPES = {
   ".wasm": "application/wasm",
 };
 
-// How far a box may stand past an edge of the window, or into the row above it, before it
-// counts: layout's rounding.
+// How far a box may stand past an edge of the window, into the row above it, or into another
+// box, before it counts: layout's rounding.
 const SLACK = 0.5;
-// How long Chrome gets to say where it listens, to answer a call, and for the target to show
-// in the page.
+// How long Chrome gets to say where it listens, to answer a call, and for the page to say it is
+// ready, for the target to show in it, and for a tapped item to have a box.
 const LISTEN = 20_000;
 const CALL = 30_000;
 const SHOWS = 10_000;
@@ -143,6 +177,7 @@ const SHOWS = 10_000;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value) => typeof value === "string" && value.trim() !== "";
+const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const stat = (path) => {
   try {
     return statSync(path);
@@ -183,37 +218,73 @@ export function rowsOf(boxes) {
   return rows;
 }
 
+// The pairs of items whose boxes overlap, by their numbers (1 for the first, in document order):
+// the boxes share more than layout's rounding both across and down, as rowsOf takes a box into the
+// row above it. Boxes that touch do not overlap, one that lies inside another does, and an item with
+// no box (null) overlaps none.
+export function overlapsOf(boxes) {
+  const pairs = [];
+  boxes.forEach((a, i) => {
+    if (a === null) return;
+    for (let j = i + 1; j < boxes.length; j++) {
+      const b = boxes[j];
+      if (b !== null && Math.min(a.r, b.r) - Math.max(a.l, b.l) > SLACK && Math.min(a.b, b.b) - Math.max(a.t, b.t) > SLACK) pairs.push([i + 1, j + 1]);
+    }
+  });
+  return pairs;
+}
+
 // The edges of the window that a box lies past: left, right, top, bottom.
 function outside(box, win) {
   return [box.l < -SLACK && "left", box.r > win.w + SLACK && "right", box.t < -SLACK && "top", box.b > win.h + SLACK && "bottom"].filter(Boolean);
 }
 
 // The row of the result for a case, from what the page said (the answer of look): the boxes
-// with the row each stands in, the items past the window's edges, and the input the page took
-// against the one the case asked for.
+// with the row each stands in, the items past the window's edges and the pairs that overlap,
+// and the input the page took against the one the case asked for.
 export function report(c, got) {
-  const rows = rowsOf(got.items.map(({ box }) => box));
+  const boxes = got.items.map(({ box }) => box);
+  const rows = rowsOf(boxes);
   const past = (box) => (box === null ? [] : outside(box, got.window));
   const target = got.target;
   const row = {
     case: c,
     window: got.window,
     coarse: got.coarse,
-    target: { matches: target.matches, ...target.box, scrollWidth: target.scrollWidth, clientWidth: target.clientWidth, overflowX: target.overflowX },
+    dark: got.dark,
+    clock: got.clock,
+    url: got.url,
+    target: { matches: target.matches, ...target.box, scrollWidth: target.scrollWidth, clientWidth: target.clientWidth, overflowX: target.overflowX, class: target.class },
     rows: Math.max(0, ...rows),
     items: got.items.map(({ item, box }, n) => ({ item, ...box, row: rows[n] })),
     outside: got.items.flatMap(({ item, box }) => (past(box).length > 0 ? [{ item, sides: past(box).join(" ") }] : [])),
+    overlaps: overlapsOf(boxes),
   };
   if (got.end !== undefined) {
     const { scrollLeft, last, box } = got.end;
     row.end = { scrollLeft, last, ...box, inside: box !== null && past(box).length === 0 };
   }
   // A page that was not given the input it was asked for says nothing of it, and measures as
-  // if it had been: only the page can say what it took.
-  if (c.touch === true && !got.coarse) row.error = "touch is on, but the page reads (pointer: coarse) as false: the emulation did not take";
-  if (c.touch !== true && got.coarse) row.error = "touch is off, but the page reads (pointer: coarse) as true";
+  // if it had been: only the page can say what it took. Each input that was not taken is said,
+  // for two can fail at once.
+  const wrong = [];
+  if (c.touch === true && !got.coarse) wrong.push("touch is on, but the page reads (pointer: coarse) as false: the emulation did not take");
+  if (c.touch !== true && got.coarse) wrong.push("touch is off, but the page reads (pointer: coarse) as true");
+  if (c.scheme !== undefined && got.dark !== (c.scheme === "dark")) wrong.push(`scheme is ${c.scheme}, but the page reads (prefers-color-scheme: dark) as ${got.dark}: the emulation did not take`);
+  if (wrong.length > 0) row.error = wrong.join("; ");
   return row;
 }
+
+// A zoom is { x, y, deltaY } and a tap { x, y } or { item, dx?, dy? }. Neither holds a key but its
+// own, so that a typo is refused and not dropped, and a point is two numbers, 0 or more: whether it
+// is inside the window only the page can say, when the case runs.
+const only = (value, keys) => isObject(value) && Object.keys(value).every((key) => keys.includes(key));
+const point = (x, y) => [x, y].every((n) => finite(n) && n >= 0);
+const isZoom = (zoom) => only(zoom, ["x", "y", "deltaY"]) && point(zoom.x, zoom.y) && finite(zoom.deltaY) && zoom.deltaY !== 0;
+const isTap = (tap) =>
+  isObject(tap) && "item" in tap
+    ? only(tap, ["item", "dx", "dy"]) && text(tap.item) && ["dx", "dy"].every((key) => !(key in tap) || finite(tap[key]))
+    : only(tap, ["x", "y"]) && point(tap.x, tap.y);
 
 // What is wrong with a spec, a line for each, or [] when it can run. The files are looked for
 // here too, so that Chrome does not start for a page that is not there.
@@ -245,6 +316,10 @@ export function check(spec) {
     else if (root !== null && isDir(root) && fileOf(root, pathOf(c.page)) === null) bad.push(`${at}: no page ${pathOf(c.page) || "index.html"} in ${root}`);
     for (const key of ["w", "h"]) if (!Number.isInteger(c[key]) || c[key] < 1) bad.push(`${at}: ${key} is not a whole number of pixels, 1 or more`);
     for (const key of ["touch", "scroll"]) if (key in c && typeof c[key] !== "boolean") bad.push(`${at}: ${key} is not true or false`);
+    if ("scheme" in c && c.scheme !== "light" && c.scheme !== "dark") bad.push(`${at}: scheme is not "light" or "dark"`);
+    if ("scrub" in c && !(Number.isInteger(c.scrub) && c.scrub >= 0)) bad.push(`${at}: scrub is not a whole number of milliseconds, 0 or more`);
+    if ("zoom" in c && !isZoom(c.zoom)) bad.push(`${at}: zoom is not { x, y, deltaY }: a point of the window, and a turn of the wheel that is not 0`);
+    if ("tap" in c && !isTap(c.tap)) bad.push(`${at}: tap is not { x, y } or { item, dx?, dy? }: a point of the window, or a CSS selector and the offset from its centre`);
     if (!text(c.target)) bad.push(`${at}: no target (a CSS selector for the element to measure)`);
     if ("items" in c && !text(c.items)) bad.push(`${at}: items is not a CSS selector`);
     for (const key of ["shot", "shotEnd"]) {
@@ -270,16 +345,18 @@ export function chromePath(spec, env = process.env, exists = existsSync) {
   return path;
 }
 
-// The rows as JSON, with each object of plain values (a box, an item) on a line of its own: a
-// result is 60 lines to read, and not 300. Only whitespace between tokens is joined, and a
-// string holds no raw newline, so what is read back is what was written.
+// The rows as JSON, with each object or array of plain values (a box, an item, a pair of items
+// that overlap) on a line of its own: a result is 60 lines to read, and not 300. Only whitespace
+// between tokens is joined, and a string holds no raw newline, so what is read back is what was
+// written.
 export function render(rows) {
-  return `${JSON.stringify(rows, null, 1).replace(/\{[^{}[\]]*\}/g, (flat) => flat.replace(/\s*\n\s*/g, " "))}\n`;
+  return `${JSON.stringify(rows, null, 1).replace(/\{[^{}[\]]*\}|\[[^{}[\]]*\]/g, (flat) => flat.replace(/\s*\n\s*/g, " "))}\n`;
 }
 
-// Runs in the page: it is sent as source, so it uses nothing of this file's. The target's box and
-// scroll numbers and the items' boxes, and with `end` the last item's box once the target has
-// been scrolled to its end. It answers { why } while there is nothing to read yet.
+// Runs in the page: it is sent as source, so it uses nothing of this file's. The target's box,
+// scroll numbers and class, the items' boxes, what the page reads of the colour scheme, its clock
+// and its address, and with `end` the last item's box once the target has been scrolled to its end.
+// It answers { why } while there is nothing to read yet.
 function look(targetSel, itemsSel, end) {
   const round = (n) => Math.round(n * 10) / 10;
   const box = (el) => {
@@ -302,7 +379,10 @@ function look(targetSel, itemsSel, end) {
   const got = {
     window: { w: innerWidth, h: innerHeight },
     coarse: matchMedia("(pointer: coarse)").matches,
-    target: { matches: found.length, box: at, scrollWidth: target.scrollWidth, clientWidth: target.clientWidth, overflowX: getComputedStyle(target).overflowX },
+    dark: matchMedia("(prefers-color-scheme: dark)").matches,
+    clock: document.querySelector("#clock")?.textContent ?? null,
+    url: location.href,
+    target: { matches: found.length, box: at, scrollWidth: target.scrollWidth, clientWidth: target.clientWidth, overflowX: getComputedStyle(target).overflowX, class: target.getAttribute("class") ?? "" },
     items: list.map((el) => ({ item: label(el), box: box(el) })),
   };
   if (end) {
@@ -313,6 +393,45 @@ function look(targetSel, itemsSel, end) {
     target.scrollLeft = 0;
   }
   return got;
+}
+
+// Runs in the page, as look does: the scrubber set to `ms` after the replay's start, and an input
+// event for the page to hear. A range input rounds what it is given into its range and to its step,
+// so it is read back: a scrub it took as another is not the one that was asked for.
+function scrub(ms) {
+  const el = document.querySelector("#scrub");
+  if (el === null) return { why: "scrub: the page has no #scrub" };
+  el.value = String(ms);
+  if (Number(el.value) !== ms) return { why: `scrub: #scrub took ${el.value} for ${ms} (min ${el.min}, max ${el.max}, step ${el.step})` };
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  return {};
+}
+
+// Runs in the page: a turn of the wheel at a point, sent to the element that stands there. It bubbles
+// up to whatever listens, as the wheel of a mouse does. A negative deltaY zooms in.
+function wheel(x, y, deltaY) {
+  const el = document.elementFromPoint(x, y);
+  if (el === null) return { why: `zoom: ${x}, ${y} is outside the window` };
+  el.dispatchEvent(new WheelEvent("wheel", { deltaY, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  return {};
+}
+
+// Runs in the page: where a tap lands, as { x, y }. That is the point x, y, or with an item the centre
+// of the first element it matches, moved by x, y. An item that lies out of the window, in a bar that
+// scrolls (the arrivals button at phone width), is scrolled in by as little as it takes, as a swipe
+// would. It answers { why } while the item has no box, and for a point outside the window, where the
+// tap would reach nothing and say nothing.
+function aim(item, x, y) {
+  if (item !== null) {
+    const el = document.querySelector(item);
+    if (el === null) return { why: `tap: nothing matches ${item}` };
+    if (el.getClientRects().length === 0) return { why: `tap: ${item} has no box (display: none?)` };
+    el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    const b = el.getBoundingClientRect();
+    x += b.left + b.width / 2;
+    y += b.top + b.height / 2;
+  }
+  return document.elementFromPoint(x, y) === null ? { why: `tap: ${x}, ${y} is outside the window` } : { x, y };
 }
 
 // Ask `probe` every 100 ms until it answers with something, or `ms` have gone: its last answer.
@@ -408,25 +527,68 @@ async function measure(c, cdp, url, shots) {
       return r.result.value;
     };
     const read = (end) => evaluate(`(${look})(${JSON.stringify(c.target)}, ${JSON.stringify(c.items ?? null)}, ${end})`);
+    // Boxes move until the fonts are in and the page has had two frames and a moment to lay out.
+    const settle = () => evaluate("document.fonts.ready.then(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 250)))))");
+    // What a page function answers once it has no `why` to give, asked again for up to `ms` (0: once).
+    // A `why` that lasts is the error.
+    const until = async (ms, ask) => {
+      let why = "";
+      const got = await poll(ms, async () => {
+        const answer = await ask();
+        if (answer.why === undefined) return answer;
+        why = answer.why;
+        return null;
+      });
+      if (got === null) throw new Error(ms > 0 ? `${why}, waited ${ms / 1000} s` : why);
+      return got;
+    };
+    // A tap at a point or on an item: a finger with touch, else the left button of a mouse that
+    // moves there first. An item gets SHOWS to have a box, and a point is where it is.
+    const tap = async (t) => {
+      const item = t.item ?? null;
+      const [x, y] = item === null ? [t.x, t.y] : [t.dx ?? 0, t.dy ?? 0];
+      const at = await until(item === null ? 0 : SHOWS, () => evaluate(`(${aim})(${JSON.stringify(item)}, ${x}, ${y})`));
+      if (c.touch === true) {
+        await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+        await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } else {
+        await page("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+        await page("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", buttons: 1, clickCount: 1 });
+        await page("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", buttons: 0, clickCount: 1 });
+      }
+    };
+    // What the case does to the page, in the order it is done.
+    const acts = [
+      ["scrub", (ms) => until(0, () => evaluate(`(${scrub})(${ms})`))],
+      ["zoom", ({ x, y, deltaY }) => until(0, () => evaluate(`(${wheel})(${x}, ${y}, ${deltaY})`))],
+      ["tap", tap],
+    ].filter(([key]) => c[key] !== undefined);
     await page("Page.enable");
     await page("Runtime.enable");
     // Touch is a phone's window (mobile) and touch events. Both are set for a mouse too, off.
     await page("Emulation.setDeviceMetricsOverride", { width: c.w, height: c.h, deviceScaleFactor: 1, mobile: c.touch === true });
     await page("Emulation.setTouchEmulationEnabled", { enabled: c.touch === true, maxTouchPoints: c.touch === true ? 5 : 1 });
+    // UTC for every case, and the case's colour scheme where it names one: a page reads both as it
+    // starts, so they are set before it is opened.
+    await page("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+    if (c.scheme !== undefined) await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: c.scheme }] });
     // The wait for the load event is set up with the navigation, so that it cannot come between.
     const [nav] = await Promise.all([page("Page.navigate", { url }), once("Page.loadEventFired", sessionId)]);
     if (nav.errorText) throw new Error(`navigate: ${nav.errorText}`);
-    // A page may draw its target from script after the load.
-    let why = "";
-    const shows = await poll(SHOWS, async () => {
-      const got = await read(false);
-      if (got.why === undefined) return got;
-      why = got.why;
-      return null;
-    });
-    if (shows === null) throw new Error(`${why}, ${SHOWS / 1000} s after the load`);
-    // Boxes move until the fonts are in and the page has had two frames and a moment to lay out.
-    await evaluate("document.fonts.ready.then(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 250)))))");
+    if (acts.length > 0) {
+      // A page's listeners are on once its script has run to the end, and for both pages that is
+      // after the load (main.ts awaits the yard and its models first): it says so in body[data-ready].
+      const ready = await poll(SHOWS, () => evaluate('document.body?.dataset.ready === "true"'));
+      if (!ready) throw new Error(`the page did not say it was ready (body[data-ready]) in ${SHOWS / 1000} s, so a scrub, zoom or tap could land before its listeners are on`);
+      await settle();
+      for (const [key, act] of acts) {
+        await act(c[key]);
+        await settle();
+      }
+    }
+    // The target last: a page may draw it from script after the load, and a board shows only after a tap.
+    await until(SHOWS, () => read(false));
+    await settle();
     const got = await read(c.scroll === true);
     if (got.why !== undefined) throw new Error(got.why);
     const row = report(c, got);
@@ -536,7 +698,7 @@ async function main() {
       rows.push(row);
       const what = `case ${n + 1}: ${c.build}/${c.page} ${c.w}x${c.h} ${c.touch ? "touch" : "mouse"}`;
       if (row.error !== undefined) console.error(`${what}: ${row.error}`);
-      else console.log(`${what}: ${row.rows} ${row.rows === 1 ? "row" : "rows"}, ${row.items.length} items, ${row.outside.length} outside, coarse ${row.coarse}`);
+      else console.log(`${what}: ${row.rows} ${row.rows === 1 ? "row" : "rows"}, ${row.items.length} items, ${row.outside.length} outside, ${row.overlaps.length} overlapping, coarse ${row.coarse}`);
     }
     writeFileSync(out, render(rows));
     console.log(`measure: ${rows.length} ${rows.length === 1 ? "case" : "cases"}, ${failed} failed -> ${out}`);
