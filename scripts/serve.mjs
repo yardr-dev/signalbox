@@ -2,7 +2,7 @@
 // Serve the page and let it follow a yard as it runs.
 //
 //   node scripts/serve.mjs [--host 127.0.0.1] [--port 0] [--dir dist]
-//     [--layout file] [--hide part] [--depot name]
+//     [--layout file] [--hide part] [--depot name] [--only depots]
 //   YARDR_WEB=http://127.0.0.1:8791 names the yard's web view (yardr web
 //   serve), as for the snapshot (scripts/snapshot.sh);
 //   AIQUOKKA=/path/to/aiquokka the binary that says what is left of the
@@ -20,6 +20,16 @@
 // depots apart with commas. A name that is no depot of the yard is no
 // error: the yard may add it later. With no --depot, every depot shows.
 //
+// `--only depots` goes with --depot (it needs one): what the server sends
+// holds nothing that no served depot names. Of the yard's groups, those that
+// no served depot's routes or flow stages name stay back; so do the routes
+// that are no served depot's own (a yard default route goes), the crew and the
+// peers, the events of no served depot (one with neither a bead nor a depot
+// goes), the quota (nobody is asked for it, the snapshot has none and the feed
+// sends none), the slots kept for other depots, and the counts of /api/status
+// and /api/badge are of the served depots alone. The events are numbered by
+// this run, not the yard (number, below). Without it the server is as it was.
+//
 // Beside the built page (dist/) it answers five routes: three from the yard's
 // web view (scripts/yard.mjs), cut down by src/project.ts, two (status, badge)
 // from the last snapshot it took, and takes one report from the page. It
@@ -31,7 +41,9 @@
 //                               log, quota}, the four files of public/ in one
 //                               answer; quota is null when nobody knows it,
 //                               and log.seq is the yard's newest event,
-//                               shown or not
+//                               shown or not. With --only depots there is no
+//                               quota, and log.seq is the number this run
+//                               gave the newest event of the window
 //   GET /api/status             this yard's working and waiting counts for
 //                               yardr.dev's pages: {working, waiting,
 //                               taken_at}, from the last snapshot taken. When
@@ -42,7 +54,8 @@
 //                               waiting; 503 when nothing is held yet.
 //                               Readable from https://yardr.dev alone, and
 //                               cached for thirty seconds; the counts only,
-//                               no titles, ids or names
+//                               no titles, ids or names. With --only depots
+//                               the counts are of the served depots
 //   GET /api/badge              the same counts as a shields.io endpoint
 //                               badge for yardr's README: {schemaVersion: 1,
 //                               label: "yard", message, color}, "<working>
@@ -67,7 +80,9 @@
 //                               after seq, each one message with its seq as
 //                               the id, for as long as the page listens; and
 //                               the quota when it was asked again, a message
-//                               of the event "quota" with no id
+//                               of the event "quota" with no id. With --only
+//                               depots the ids are this run's numbers, and
+//                               there is no quota message
 //   GET /api/bead/<id>          one bead for its card (src/card.ts): {bead,
 //                               notes, hidden?}, with the bead's body and
 //                               notes, less --hide; hidden names the parts
@@ -111,7 +126,7 @@ import { homedir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { place } from "../src/layout.ts";
+import { place, providers } from "../src/layout.ts";
 import { bead, follow, head, quota, snapshot, yardr } from "./yard.mjs";
 
 // The milliseconds before a line that ended is tried again: the page's to
@@ -158,6 +173,12 @@ export const BADGE_WAIT = 3000;
 export const FAULT_BYTES = 4096;
 export const FAULT_EVERY = 1000;
 
+// With --only depots a run's numbers start from its start time in
+// milliseconds, this many to the millisecond: they stay below the first of a
+// later run unless it gave more than that for every millisecond between the
+// two starts.
+export const PER_MS = 1000;
+
 // The kind of a report, and the most characters of each other part that are
 // written: a line of the log stays a line one can read.
 const KIND = /^[a-z][a-z-]{0,31}$/;
@@ -187,6 +208,9 @@ const ID = /^[a-z0-9][a-z0-9.-]*$/;
 
 // The parts --hide names.
 const HIDABLE = new Set(["body", "notes", "events", "title"]);
+
+// What --only names: the one thing the server can keep to.
+const ONLY = new Set(["depots"]);
 
 // What an event's data keeps with --hide events: the stages (of an advance,
 // its from and to; of a created, its stage) and the group. Enough to move
@@ -227,13 +251,14 @@ function beadDepots(yard, log) {
 // depot is the one its data names; else its bead's, from the snapshot's
 // beads; else the longest depot name that prefixes the bead's id with a
 // dash (yardr-hosted-34y0 is yardr-hosted's, not yardr's). One with neither
-// a bead nor a depot (a crew's, a peer's, the quota's) passes; a bead with
-// no matching depot is cut. The snapshot's log and the feed both ask this,
-// so the two cannot disagree.
-function passes(event, served, beads, depots) {
+// a bead nor a depot (a crew's, a peer's, the quota's) passes, unless the
+// server keeps to its depots (--only depots): those are the yard's, no
+// depot's. A bead with no matching depot is cut. The snapshot's log and the
+// feed both ask this, so the two cannot disagree.
+function passes(event, served, beads, depots, alone = false) {
   const named = event.data?.depot;
   if (typeof named === "string") return served.has(named);
-  if (typeof event.bead !== "string") return true;
+  if (typeof event.bead !== "string") return !alone;
   let depot;
   if (beads.has(event.bead)) depot = beads.get(event.bead);
   else {
@@ -251,6 +276,23 @@ function passes(event, served, beads, depots) {
 // depot's slot, so a depot shown again later gets its old place back.
 function pack(depots, names) {
   return Object.fromEntries([...names].sort((a, b) => depots[a] - depots[b]).map((name, slot) => [name, slot]));
+}
+
+// The slots the page is sent with --only depots, of the served depots alone:
+// the depots packed as --depot packs them, their flows and stages as they are
+// kept, no peers, and the towers of the providers the cut yard names, packed
+// so no empty ground stands where another's was. A kind of slot added later
+// is sent nothing until it is named here. What is kept in the file holds the
+// rest.
+function ofDepots(slots, now, served) {
+  return {
+    depots: pack(slots.depots, now.depots.map((d) => d.name)),
+    flows: Object.fromEntries(Object.entries(slots.flows).filter(([depot]) => served.has(depot))),
+    // By `${depot}/${flow}`: a depot's name has no slash.
+    stages: Object.fromEntries(Object.entries(slots.stages).filter(([flow]) => served.has(flow.slice(0, Math.max(0, flow.indexOf("/")))))),
+    peers: {},
+    towers: pack(slots.towers, providers(now)),
+  };
 }
 
 const TYPES = {
@@ -305,9 +347,21 @@ export function remember(file, slots) {
 //   depot     the depots served (--depot). With none named, every depot
 //             shows; else a depot not named is not in the snapshot, not in
 //             the feed and answers no card.
-export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota, clock = Date.now, wait = QUOTA_WAIT, hide = [], depot = [] }) {
+//   only      what the server keeps to (--only): depots. With it, and a
+//             depot named, nothing is sent that no served depot names, and
+//             the events are numbered by this run; with none named, nothing
+//             is served at all.
+export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota, clock = Date.now, wait = QUOTA_WAIT, hide = [], depot = [], only = [] }) {
   const hidden = new Set(hide);
   const served = new Set(depot);
+  const alone = only.includes("depots");
+  // Whether the depot cuts are made. A server that keeps to its depots makes
+  // them with none named too, and then serves none: it fails closed.
+  const filtered = served.size > 0 || alone;
+  // The providers' quota is the whole subscription's, spent by every depot:
+  // a server that keeps to its depots asks nobody for it, so nobody knows,
+  // and the snapshot says nothing of it and the feed no word.
+  const ask = alone ? undefined : quota;
   const listeners = new Set();
   let slots = memory;
   // What was kept last, as it is written.
@@ -320,7 +374,7 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
   // What the last snapshot taught the feed: the depot of every bead it
   // carried, and the yard's depot names. A filtered feed takes a snapshot
   // before opening its stream if one has not taught it yet.
-  let known = served.size === 0 ? { beads: new Map(), depots: [] } : undefined;
+  let known = filtered ? undefined : { beads: new Map(), depots: [] };
   let learning;
   // What the last snapshot taught /api/status and /api/badge: this yard's
   // working and waiting counts and when they were taken. Nothing until the
@@ -344,6 +398,52 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
     }
     return learning;
   }
+
+  // With --only depots the page is sent numbers of this run's own, not the
+  // yard's: the yard's would count, between two events of the served depots,
+  // what the rest of the yard did. An event has its number from the first
+  // time it is sent, in a snapshot's window or on the feed: one more than
+  // the last given, and the same whenever it is sent again, so a page that
+  // holds it from a snapshot is not told it twice. A run starts them from its
+  // start time (PER_MS), so they are above any an earlier run gave. `yards` is
+  // `ours` the other way round: it reads a page's after= back to the yard's.
+  //
+  // A number says when the server first sent the event, which is not always
+  // the order it happened in: after a restart a page may be sent what the yard
+  // does next (the feed follows from its head, answerFeed) before a snapshot
+  // sends it the older events, and those take the higher numbers. A page
+  // reads a window by its last event's number, and every event the feed sends
+  // it has a number above any given before, so the page appends it.
+  let last = Math.floor(clock() * PER_MS);
+  const ours = new Map();
+  const yards = new Map();
+
+  function number(seq) {
+    let n = ours.get(seq);
+    if (n === undefined) {
+      n = ++last;
+      ours.set(seq, n);
+      yards.set(n, seq);
+    }
+    return n;
+  }
+
+  // A window with its events numbered, oldest first as it came. log.seq is
+  // the newest event's number, as a page reads where to go on from; an empty
+  // window has none, as the yard's has not.
+  function numbered(log) {
+    const events = log.events.map((e) => ({ ...e, seq: number(e.seq) }));
+    return { ...log, events, seq: events.at(-1)?.seq };
+  }
+
+  // An event as a message of the feed, its number as the id: the yard's, or
+  // with --only depots this run's.
+  function message(event) {
+    if (!alone) return `id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`;
+    const seq = number(event.seq);
+    return `id: ${seq}\ndata: ${JSON.stringify({ ...event, seq })}\n\n`;
+  }
+
   // The last answer about the quota, null when there was none; when it was
   // asked for; the question on its way; and what went wrong last, said once.
   let fuel = null;
@@ -366,13 +466,13 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
   // that one. No answer is null: the levels are not known, and an older
   // answer is not passed off as now's.
   function refuel() {
-    if (quota === undefined) return Promise.resolve(fuel);
+    if (ask === undefined) return Promise.resolve(fuel);
     if (fuelling !== undefined) return fuelling;
     if (fuelled !== undefined && clock() - fuelled < QUOTA_EVERY) return Promise.resolve(fuel);
     fuelled = clock();
     fuelling = (async () => {
       try {
-        fuel = (await quota()) ?? null;
+        fuel = (await ask()) ?? null;
         unfuelled = undefined;
       } catch (err) {
         fuel = null;
@@ -413,18 +513,14 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
     // How far the server has read, apart from what it shows: the newest
     // seq of the yard's log events before the cut below, filtered or not,
     // so the reader has one field. Nothing names it when the log holds no
-    // event.
-    const seqs = log.events.map((e) => e && e.seq).filter(Number.isInteger);
-    log = { ...log, seq: seqs.length > 0 ? Math.max(...seqs) : undefined };
-    // For /api/status and /api/badge: every depot of the yard, served or
-    // not, so yardr.dev's header and the README's badge show how busy the
-    // yard is. At work, and waiting on a person in decide. The yard says
-    // which beads are worked: a bead a manual group holds for a person
-    // (backlog, siding) has a session and is not, so it is not counted. The
-    // counts alone leave: no names, titles or ids. Counted here, before the
-    // cut below: the snapshot stays filtered.
-    status = { working: now.beads.filter((b) => b.working).length, waiting: now.beads.filter((b) => b.stage === "decide").length, taken_at: now.taken_at };
-    if (served.size > 0) {
+    // event. Not with --only depots: the yard's numbers are not told then,
+    // and answerSnapshot gives the window's own.
+    if (!alone) {
+      const seqs = log.events.map((e) => e && e.seq).filter(Number.isInteger);
+      log = { ...log, seq: seqs.length > 0 ? Math.max(...seqs) : undefined };
+    }
+    const whole = now;
+    if (filtered) {
       // From the whole yard, hidden depots too: the feed reads it until
       // the next snapshot.
       teach(now, log);
@@ -433,34 +529,58 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
         ...now,
         depots: now.depots.filter((d) => served.has(d.name)),
         flows: now.flows.filter((f) => served.has(f.depot)),
-        // A route with no depot stays: it is no depot's.
-        routes: now.routes.filter((r) => r.depot === undefined || served.has(r.depot)),
+        // A route with no depot stays: it is no depot's. With --only depots
+        // it goes: the served depots' own routes serve their stages.
+        routes: now.routes.filter((r) => (r.depot === undefined ? !alone : served.has(r.depot))),
         beads: now.beads.filter((b) => served.has(b.depot)),
         // An edge with an end in a hidden bead goes.
         edges: now.edges.filter((e) => [e.from, e.to].every((end) => passes({ bead: end }, served, beads, depots))),
       };
+      if (alone) {
+        // Of the yard's groups the ones a served depot's routes or flow
+        // stages name stay; the crew and the peers are the yard's, no
+        // depot's.
+        const named = new Set([...now.routes.map((r) => r.group), ...now.flows.flatMap((d) => d.flows.flatMap((f) => f.stages.map((s) => s.group)))]);
+        now = { ...now, groups: now.groups.filter((g) => named.has(g.name)), crew: [], peers: [] };
+      }
       log = {
         ...log,
         beads: log.beads.filter((b) => served.has(b.depot)),
-        events: log.events.filter((e) => passes(e, served, beads, depots)),
+        events: log.events.filter((e) => passes(e, served, beads, depots, alone)),
       };
     }
+    // For /api/status and /api/badge: every depot of the yard, served or
+    // not, so yardr.dev's header and the README's badge show how busy the
+    // yard is. At work, and waiting on a person in decide. The yard says
+    // which beads are worked: a bead a manual group holds for a person
+    // (backlog, siding) has a session and is not, so it is not counted. The
+    // counts alone leave: no names, titles or ids. Counted from the yard
+    // before the cut above: the snapshot stays filtered. With --only depots
+    // they are the served depots' own, as the page's picture is.
+    const counted = alone ? now : whole;
+    status = { working: counted.beads.filter((b) => b.working).length, waiting: counted.beads.filter((b) => b.stage === "decide").length, taken_at: now.taken_at };
     slots = place(now, slots);
     keep();
     // With --depot the page is sent the packed slots; without it, what is
     // kept. A depot shown again later is packed from its stored slot, so it
-    // gets its old place back.
-    const layout = served.size === 0 ? slots : { ...slots, depots: pack(slots.depots, now.depots.map((d) => d.name)) };
+    // gets its old place back. With --only depots it is sent the served
+    // depots' slots alone.
+    let layout = slots;
+    if (alone) layout = ofDepots(slots, now, served);
+    else if (served.size > 0) layout = { ...slots, depots: pack(slots.depots, now.depots.map((d) => d.name)) };
     // The beads keep their working: the board reads it.
     return { yard: now, log, layout, quota: left };
   }
 
   async function answerSnapshot(res) {
     try {
-      const { yard: now, log, layout, quota: left } = await takeSnapshot();
+      const { yard: now, log: taken, layout, quota: left } = await takeSnapshot();
+      // The window is numbered here, as it is sent, and not as it is taken:
+      // a refresh for /api/status sends none, and gives no event a number.
+      const log = alone ? numbered(taken) : taken;
       let shown = hidden.has("events") ? { ...log, events: log.events.map(bare) } : log;
       if (hidden.has("title")) shown = { ...shown, beads: shown.beads.map(untitled) };
-      json(res, 200, { yard: hidden.has("title") ? { ...now, beads: now.beads.map(untitled) } : now, layout, log: shown, quota: left });
+      json(res, 200, { yard: hidden.has("title") ? { ...now, beads: now.beads.map(untitled) } : now, layout, log: shown, ...(alone ? {} : { quota: left }) });
     } catch (err) {
       failed("snapshot", err);
       json(res, 502, { error: "the yard did not answer" });
@@ -541,7 +661,7 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
       // nameless wagon has no card either: with --hide title every bead
       // is unknown here, and the page opens nothing. With --depot, a bead
       // of a depot not named is unknown too.
-      if (found === undefined || !found.bead.depot || hidden.has("title") || (served.size > 0 && !served.has(found.bead.depot))) return json(res, 404, { error: "not found" });
+      if (found === undefined || !found.bead.depot || hidden.has("title") || (filtered && !served.has(found.bead.depot))) return json(res, 404, { error: "not found" });
       if (!hidden.has("body") && !hidden.has("notes")) return json(res, 200, found);
       // What is kept back is left out, not answered empty: a note without
       // text is its head alone.
@@ -595,11 +715,15 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
           const shown = hidden.has("events") ? bare(event) : event;
           // With --depot, an event of a depot not named goes to none: past
           // the cursor, but no listener's mark moves for what it never got.
-          const goes = served.size > 0 && !passes(event, served, known.beads, known.depots);
+          const goes = filtered && !passes(event, served, known.beads, known.depots, alone);
+          // Made for the first listener that is sent it: with --only depots
+          // that is when it is numbered, so one that goes to none has none.
+          let said;
           for (const listener of listeners) {
             if (listener.last === undefined || event.seq <= listener.last) continue;
             if (goes) continue;
-            listener.res.write(`id: ${event.seq}\ndata: ${JSON.stringify(shown)}\n\n`);
+            said ??= message(shown);
+            listener.res.write(said);
             listener.last = event.seq;
           }
         }
@@ -652,9 +776,27 @@ export function routes({ yard, root, retry = RETRY, memory = {}, remember, quota
     // Where the page was: what it saw last on this feed, else what its
     // snapshot held.
     const said = req.headers["last-event-id"] ?? url.searchParams.get("after");
-    const last = said === null || said === "" ? undefined : Number(said);
-    if (last !== undefined && !(Number.isSafeInteger(last) && last >= 0)) return json(res, 400, { error: "after: not a sequence number" });
-    if (served.size > 0) {
+    const given = said === null || said === "" ? undefined : Number(said);
+    if (given !== undefined && !(Number.isSafeInteger(given) && given >= 0)) return json(res, 400, { error: "after: not a sequence number" });
+    // With --only depots the page names one of this run's numbers, and the
+    // yard's it stands for is where the page was. A number this run never
+    // gave (an earlier run's, when the script was restarted under an open
+    // page; 0, of a page with no event yet) stands for no place, and the page
+    // is followed from the yard's head, as one that named none is.
+    //
+    // What the page does then (src/main.ts listen and adopt, src/flat.ts the
+    // same): it keeps its window and appends what comes. Every number of this
+    // run is above any an earlier run gave, so append() drops none as held
+    // already, and the head is past everything the earlier run sent, so
+    // nothing the page holds comes again. What the yard did between the
+    // page's last event and the head the feed does not say; the page's next
+    // snapshot does. It takes one when an event outgrows its picture
+    // (outgrown), and a page that is opened again takes one first. That
+    // window replaces its own whole, and only the events the feed said after
+    // it was taken are kept. Till then the page shows the yard as the earlier
+    // run left it, moved by what comes.
+    const last = alone && given !== undefined ? yards.get(given) : given;
+    if (filtered) {
       try {
         await learn();
       } catch (err) {
@@ -766,15 +908,24 @@ async function main() {
       layout: { type: "string", default: layoutFile() },
       hide: { type: "string", multiple: true, default: [] },
       depot: { type: "string", multiple: true, default: [] },
+      only: { type: "string", multiple: true, default: [] },
     },
   });
   const port = Number(values.port);
   const root = resolve(values.dir);
   // Repeatable, or apart with commas; each once, in the order named.
-  const hide = [...new Set(values.hide.flatMap((part) => part.split(",")).map((part) => part.trim()).filter((part) => part !== ""))];
-  const depot = [...new Set(values.depot.flatMap((part) => part.split(",")).map((part) => part.trim()).filter((part) => part !== ""))];
-  if (!Number.isInteger(port) || port < 0 || hide.some((part) => !HIDABLE.has(part))) {
-    console.error("usage: serve.mjs [--host 127.0.0.1] [--port 0] [--dir dist] [--layout file] [--hide part] [--depot name]");
+  const named = (given) => [...new Set(given.flatMap((part) => part.split(",")).map((part) => part.trim()).filter((part) => part !== ""))];
+  const hide = named(values.hide);
+  const depot = named(values.depot);
+  const only = named(values.only);
+  if (!Number.isInteger(port) || port < 0 || hide.some((part) => !HIDABLE.has(part)) || only.some((part) => !ONLY.has(part))) {
+    console.error("usage: serve.mjs [--host 127.0.0.1] [--port 0] [--dir dist] [--layout file] [--hide part] [--depot name] [--only depots]");
+    process.exit(2);
+  }
+  // Keeping to the served depots, with none named, would serve none: a launch
+  // line that lost its --depot is told so, not left to show an empty yard.
+  if (only.length > 0 && depot.length === 0) {
+    console.error("signalbox: --only depots keeps to the depots --depot names, and none is named");
     process.exit(2);
   }
   // A nameless wagon has no card: title implies body and notes, and the
@@ -796,7 +947,7 @@ async function main() {
   }
   const run = yardr();
   const yard = { snapshot: () => snapshot(run), bead: (id) => bead(run, id), head: () => head(run), follow: (after, signal) => follow(run, after, signal) };
-  const { handle, close } = routes({ yard, root, memory, remember: (slots) => remember(layout, slots), quota: () => quota(), hide, depot });
+  const { handle, close } = routes({ yard, root, memory, remember: (slots) => remember(layout, slots), quota: () => quota(), hide, depot, only });
 
   const server = createServer(handle);
   server.listen(port, values.host, () => {
@@ -807,6 +958,7 @@ async function main() {
     if (!local) console.log("signalbox: no login: whoever reaches that address reads the depots' beads, their bodies and notes, its groups and events");
     if (hide.length > 0) console.log(`signalbox: hiding ${hide.join(", ")}`);
     if (depot.length > 0) console.log(`signalbox: serving depots ${depot.join(", ")}`);
+    if (only.length > 0) console.log(`signalbox: keeping to ${only.join(", ")}: nothing that no served depot names is sent`);
   });
   // What stopped the script goes to the log with it: the death of 22 Oct
   // left nothing behind. A death no handler catches (SIGKILL, OOM) leaves

@@ -255,7 +255,12 @@ is six routes beside the files of `dist/`:
   minute, and `null` when there is none. A provider that is slow does not
   hold the page: after three seconds the snapshot goes without, and the feed
   brings the answer. With `--depot <name>` the answer carries those depots
-  alone: nothing of the others leaves.
+  alone: nothing of the others leaves. With `--only depots` too it carries
+  nothing that no served depot names: the groups its routes or flow stages
+  name and no others, its own routes and no default route, no crew, no peers
+  and no `quota`; the slots sent are its flows' and stages', no peer's, and
+  the towers of those groups' providers. The events carry numbers of the
+  script's own (see the feed), and `log.seq` is the newest of them.
 - `GET /api/status`: this yard's working and waiting counts for
   `yardr.dev`'s pages, `{working, waiting, taken_at}`, from the last
   snapshot taken, so a burst of visitors starts no snapshot work; 503 when
@@ -275,7 +280,20 @@ is six routes beside the files of `dist/`:
   port is another one each time, and the open page looks for the old one.
   The quota comes on the same line when it was asked again, and once to a
   page that starts to listen: a message of the event `quota`, with no id.
-  With `--depot <name>`, no event of a depot not named is sent.
+  With `--depot <name>`, no event of a depot not named is sent. With
+  `--only depots` too, no event with neither a bead nor a depot is sent
+  (a crew member's, a peer's), and there is no `quota` message. Each event
+  it sends, in the snapshot's window and on the feed, has a number the script
+  gives it, one more than the last it sent, so a number says nothing of what
+  else the yard did between two events; the script keeps which yard number
+  each stands for and reads `after` through that. A run starts its numbers
+  from its start time, above any an earlier run gave. A page that opens the
+  feed with a number this run never gave, as one does that was open when the
+  script was restarted, is followed from the yard's head: it keeps its
+  window and takes what comes, none of it twice. What happened between its
+  last event and the head the feed does not say, and its next snapshot does.
+  It takes one when an event outgrows its picture, and a page that is opened
+  again takes one first.
 - `GET /api/bead/<id>`: one bead for its card, `{bead, notes, hidden?}`,
   asked of the yard at the click (the view's `/beads/<id>`), less `--hide`.
   An id is lower-case letters, figures, dots and dashes, and starts with a
@@ -307,13 +325,17 @@ with its author and time, as they were written, less `--hide` (`body` leaves
 the body out, `notes` the notes' text, `events` an event's data but its
 bead, kind, stages and group). With `--depot <name>` a depot not named
 leaves nothing: no depots, flows, routes, beads or edges, no events, and
-its cards answer 404. Whoever writes a path or a key into a note
-has put it on the card. Never a path or a key the yard itself prints, nor a
-session's own name: `src/project.ts` builds each answer from the fields it
-names. There is no login, as with `yardr web serve --unsafe`: whoever reaches
-the port reads all of that. So it listens on this machine alone, and
-`--host` is for an address only your own devices reach, such as this
-machine's on a Tailscale net, for a phone on the same net.
+its cards answer 404. With `--only depots` the yard's own leaves nothing
+either: no group, crew member, peer, default route or quota that no served
+depot names, no count of another depot's beads, no sequence number that
+counts what the yard did between two events. Whoever writes a path or a
+key into a note has put it on the card. Never a path or a key the yard
+itself prints, nor a session's own name: `src/project.ts` builds each
+answer from the fields it names. There is no login, as with `yardr web
+serve --unsafe`: whoever reaches the port reads all of that. So it listens
+on this machine alone, and `--host` is for an address only your own devices
+reach, such as this machine's on a Tailscale net, for a phone on the same
+net.
 
 Without the script (`npm run dev`, or `dist/` on any static server) nothing
 of this is there, and the page is the replay of a snapshot's files: your

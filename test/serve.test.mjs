@@ -8,9 +8,11 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
-import { BADGE_EVERY, BADGE_WAIT, FAULT_BYTES, FAULT_EVERY, QUOTA_EVERY, RETRY_MOST, STATUS_EVERY, backoff, fault, layoutFile, recall, remember, routes } from "../scripts/serve.mjs";
+import { BADGE_EVERY, BADGE_WAIT, FAULT_BYTES, FAULT_EVERY, PER_MS, QUOTA_EVERY, RETRY_MOST, STATUS_EVERY, backoff, fault, layoutFile, recall, remember, routes } from "../scripts/serve.mjs";
 import { bead, follow, head, quota, snapshot, yardr } from "../scripts/yard.mjs";
 import { layout } from "../src/layout.ts";
+import { Player } from "../src/player.ts";
+import { outgrown } from "../src/replay.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "signalbox-"));
 const root = join(dir, "dist");
@@ -32,13 +34,13 @@ const SECRET = "/Users/someone/.yardr/secret";
 // view that is not there.
 function yard(events) {
   const structure = { depots: [{ name: "signalbox", kind: "git" }], flows: [{ name: "signalbox", kind: "git", flows: [{ name: "default", stages: [{ stage: "new" }, { stage: "review" }] }] }] };
-  const y = { events, structure, asked: [], streams: new Set(), down: false, open: [], closed: [], deps: [], pages: {}, routes: [], groups: [] };
+  const y = { events, structure, asked: [], streams: new Set(), down: false, open: [], closed: [], deps: [], pages: {}, routes: [], groups: [], crew: [] };
   const lists = {
     "/depots": () => ({ depots: structure.depots }),
     "/flows": () => ({ depots: structure.flows }),
     "/groups": () => ({ groups: y.groups }),
     "/routes": () => ({ routes: y.routes }),
-    "/crew": () => ({ crew: [] }),
+    "/crew": () => ({ crew: y.crew }),
     "/peers": () => ({ peers: [] }),
     "/beads": () => ({ beads: y.open }),
     "/beads?all=1": () => ({ all: true, beads: [...y.open, ...y.closed] }),
@@ -896,6 +898,38 @@ describe("the snapshot", () => {
     expect(plain.told()).not.toContain("serving depots");
   });
 
+  test("--only depots goes with --depot and says what the script keeps to on the startup line: no depot named, or another part, is usage", async () => {
+    const home = join(dir, "home-only");
+    mkdirSync(home);
+    const s = await served(home, ["--depot", "papers", "--only", "depots"]);
+    expect(s.url).toBeDefined();
+    await until(() => s.told().includes("keeping to"));
+    expect(s.told()).toContain("signalbox: keeping to depots: nothing that no served depot names is sent");
+    // The flag reaches the routes: nobody was asked for a quota, so the
+    // snapshot has none, not even a null.
+    const body = await (await fetch(`${s.url}/api/snapshot`)).json();
+    expect(body).not.toHaveProperty("quota");
+    expect(body.yard.depots).toEqual([{ name: "papers", kind: "dir" }]);
+    // Nothing named, nothing said, and the quota is a field as ever.
+    mkdirSync(join(dir, "home-plain-only"));
+    const plain = await served(join(dir, "home-plain-only"), ["--depot", "papers"]);
+    expect(plain.url).toBeDefined();
+    expect(await (await fetch(`${plain.url}/api/snapshot`)).json()).toHaveProperty("quota");
+    expect(plain.told()).not.toContain("keeping to");
+    // With no depot to keep to, there is nothing to serve.
+    mkdirSync(join(dir, "home-only-bare"));
+    const bare = await served(join(dir, "home-only-bare"), ["--only", "depots"]);
+    expect(bare.url).toBeUndefined();
+    expect(await bare.code).toBe(2);
+    expect(bare.said()).toContain("--only depots keeps to the depots --depot names");
+    // Depots are the one thing it can keep to.
+    mkdirSync(join(dir, "home-only-bad"));
+    const bad = await served(join(dir, "home-only-bad"), ["--depot", "papers", "--only", "peers"]);
+    expect(bad.url).toBeUndefined();
+    expect(await bad.code).toBe(2);
+    expect(bad.said()).toContain("usage: serve.mjs");
+  });
+
   test("a signal stops the script, with a line saying which", async () => {
     const home = join(dir, "home-signal");
     mkdirSync(home);
@@ -1026,6 +1060,27 @@ describe("the status", () => {
     expect(body).toBeDefined();
     expect(Object.keys(body).sort()).toEqual(["taken_at", "waiting", "working"]);
     expect(takes).toBe(1);
+
+    // With --only depots, the status refresh reads a log window too, but it
+    // sends no events. The first later snapshot therefore numbers its own
+    // window from the start of this run.
+    const filtered = yard(span(1, 4));
+    filtered.open = [crew[1], crew[3]];
+    let filteredTakes = 0;
+    filtered.snapshot = async () => { filteredTakes++; return snapshot(filtered.run, 2); };
+    const scoped = await start(filtered, { depot: ["signalbox"], only: ["depots"] });
+    expect((await fetch(`${scoped.url}/api/status`)).status).toBe(503);
+    let counts;
+    for (let n = 0; n < 200 && counts === undefined; n++) {
+      const next = await fetch(`${scoped.url}/api/status`);
+      if (next.status === 200) counts = await next.json();
+      else await new Promise((go) => setTimeout(go, 5));
+    }
+    expect(counts).toMatchObject({ working: 1, waiting: 1 });
+    expect(filteredTakes).toBe(1);
+    filtered.push(event(5), event(6));
+    const { log } = await (await fetch(`${scoped.url}/api/snapshot`)).json();
+    expect(log.events.map((e) => e.seq % PER_MS)).toEqual([1, 2]);
   });
 
   test("an old status starts one refresh in the background, and answers without waiting", async () => {
@@ -1607,6 +1662,352 @@ describe("a bead", () => {
       ["http://127.0.0.1:8791/depots", "application/json"],
       ["http://127.0.0.1:9000/depots", "application/json"],
     ]);
+  });
+});
+
+// --only depots: the server keeps to the depots served, and numbers its events.
+describe("--only depots", () => {
+  const at = "2099-01-01T00:00:00Z";
+  // The names that are not the served depot's, which no answer may hold: the
+  // other depot (quarry) with its group, bead, crew member and note, and the
+  // yard's own: the default route's group, a group no served depot names, the
+  // crew, a peer, and the allowances the quota command answers.
+  const MARKS = ["quarry", "codex", "kimi", "yard-humans", "lonely-group", "scout-", "quay", "Zephyr", "zenith", "Quill", "61.5", "38.25", "used_percent"];
+  const allowances = {
+    taken_at: at,
+    providers: [
+      { key: "claude", name: "Zephyr", plan: "zenith", weekly: { used_percent: 61.5 } },
+      { key: "codex", name: "Quill", weekly: { used_percent: 38.25 } },
+    ],
+  };
+  const peers = [{ name: "quay", send: ["mail"], receive: ["mail"] }];
+  // What the other depot, the crew and the peer did, and demo did: 1, 4, 8 and
+  // 9 are demo's; 3 is a crew member's journal, 5 a peer, 7 a crew member's
+  // status with no bead, 2, 6 and 10 are quarry's.
+  const EVENTS = [
+    { seq: 1, at, kind: "created", bead: "demo-1", data: { depot: "demo", stage: "new" } },
+    { seq: 2, at, kind: "created", bead: "quarry-1", data: { depot: "quarry", stage: "new" } },
+    { seq: 3, at, kind: "crew_started", bead: "scout-demo-journal", data: { crew: "scout-demo" } },
+    { seq: 4, at, kind: "advanced", bead: "demo-1", data: { from: "new", to: "review", group: "demo-builders" } },
+    { seq: 5, at, kind: "peer_added", data: { peer: "quay" } },
+    { seq: 6, at, kind: "advanced", bead: "quarry-1", data: { from: "new", to: "done", group: "quarry-builders" } },
+    { seq: 7, at, kind: "crew_status", data: { crew: "scout-quarry" } },
+    { seq: 8, at, kind: "advanced", bead: "demo-2", data: { from: "review", to: "decide" } },
+    { seq: 9, at, kind: "closed", bead: "demo-0", data: { reason: "merged" } },
+    { seq: 10, at, kind: "closed", bead: "quarry-0", data: { reason: "merged" } },
+  ];
+
+  // A yard of two depots, demo and quarry, each with its own group, route,
+  // crew member, bead and note, and what is the yard's: a default route, a
+  // group nobody names, a peer (the view's /peers is not asked, so it is put
+  // into the snapshot here), and slots remembered for quarry. demo-builders is
+  // named by a stage alone, demo-reviewers and demo-decisions by routes alone.
+  // Beads: demo's demo-1 is at work and demo-2 waits in decide; quarry has one
+  // at work and two waiting.
+  function rooms(events = EVENTS) {
+    // Its own list: the yard pushes into it.
+    const y = yard([...events]);
+    y.structure.depots = [
+      { name: "demo", kind: "git" },
+      { name: "quarry", kind: "git" },
+    ];
+    y.structure.flows = [
+      { name: "demo", kind: "git", flows: [{ name: "default", stages: [{ stage: "new", group: "demo-builders" }, { stage: "review" }, { stage: "decide", human: true }, { stage: "merged", terminal: true }] }] },
+      { name: "quarry", kind: "git", flows: [{ name: "default", stages: [{ stage: "new", group: "quarry-builders" }, { stage: "done", terminal: true }] }] },
+    ];
+    y.groups = [
+      { name: "demo-builders", runner: "herdr", limit: 1, provider: "claude", config: { kind: "claude" } },
+      { name: "demo-reviewers", runner: "herdr", limit: 1, provider: "claude", config: { kind: "claude" } },
+      { name: "demo-decisions", runner: "manual", members: ["mckean"] },
+      { name: "quarry-builders", runner: "herdr", limit: 2, provider: "codex", config: { kind: "codex" } },
+      { name: "yard-humans", runner: "manual", members: ["mckean"] },
+      { name: "lonely-group", runner: "herdr", limit: 1, provider: "kimi", config: { kind: "kimi" } },
+    ];
+    y.routes = [
+      { stage: "review", depot: "demo", group: "demo-reviewers" },
+      { stage: "decide", depot: "demo", group: "demo-decisions" },
+      { stage: "new", depot: "quarry", group: "quarry-builders" },
+      { stage: "decide", group: "yard-humans" },
+    ];
+    y.crew = [
+      { name: "scout-demo", provider: "claude", config: { kind: "claude" }, state: "up", status: "idle" },
+      { name: "scout-quarry", provider: "codex", config: { kind: "codex" }, state: "up", status: "idle" },
+    ];
+    const open = (id, depot, stage, more) => ({ id, title: `${id} title`, type: "task", stage, status: "open", depot, priority: 2, ...more });
+    y.open = [
+      open("demo-1", "demo", "review", { title: "Tally the demo", working: true, group: "demo-reviewers" }),
+      open("demo-2", "demo", "decide"),
+      open("quarry-1", "quarry", "new", { title: "Dig the quarry", working: true, group: "quarry-builders" }),
+      open("quarry-2", "quarry", "decide"),
+      open("quarry-3", "quarry", "decide"),
+      open("scout-demo-journal", undefined, "open", { type: "journal" }),
+    ];
+    y.closed = [
+      { ...open("demo-0", "demo", "merged"), status: "closed" },
+      { ...open("quarry-0", "quarry", "done"), status: "closed" },
+    ];
+    y.pages = {
+      "demo-1": { bead: { id: "demo-1", title: "Tally the demo", type: "task", stage: "review", status: "open", depot: "demo", body: "Count the wagons." }, notes: [{ author: "mckean", at, text: "tallied" }] },
+      "quarry-1": { bead: { id: "quarry-1", title: "Dig the quarry", type: "task", stage: "new", status: "open", depot: "quarry", body: "Dig." }, notes: [{ author: "scout-quarry", at, text: "quarry secret" }] },
+      "scout-demo-journal": { bead: { id: "scout-demo-journal", title: "journal", type: "journal", stage: "open", status: "open" }, notes: [] },
+    };
+    // The slots a file kept for both depots, a peer and three providers.
+    const memory = {
+      depots: { demo: 0, quarry: 1 },
+      flows: { demo: { default: 0 }, quarry: { default: 0 } },
+      stages: { "demo/default": { new: 0, review: 1, decide: 2, merged: 3 }, "quarry/default": { new: 0, done: 1 } },
+      peers: { quay: 0 },
+      towers: { codex: 0, claude: 1, kimi: 2 },
+    };
+    const asked = { quota: 0 };
+    const quota = async () => (asked.quota++, allowances);
+    const of = {
+      ...y,
+      snapshot: async () => {
+        const taken = await y.snapshot();
+        return { ...taken, yard: { ...taken.yard, peers } };
+      },
+    };
+    return { y, of, quota, asked, memory };
+  }
+
+  test("--depot demo: no name, id, title or count of what is not demo's, from any route", async () => {
+    const { y, of, quota, asked, memory } = rooms();
+    // The slots the yard's file kept: it remembers quarry.
+    const file = join(dir, "only-layout.json");
+    remember(file, memory);
+    const s = await start(of, { depot: ["demo"], only: ["depots"], quota, memory: recall(file), remember: (slots) => remember(file, slots) });
+    // Everything the server sent, as text.
+    const sent = [];
+    const get = async (route) => {
+      const response = await fetch(`${s.url}${route}`);
+      const text = await response.text();
+      sent.push(text);
+      return { status: response.status, body: JSON.parse(text) };
+    };
+
+    const { body: snapshot } = await get("/api/snapshot");
+    // No quota in it at all: nobody was asked.
+    expect(Object.keys(snapshot).sort()).toEqual(["layout", "log", "yard"]);
+    expect(snapshot.yard.depots).toEqual([{ name: "demo", kind: "git" }]);
+    // A group a served depot's routes or flow stages name stays; the others
+    // go, with the crew and the peer.
+    expect(snapshot.yard.groups.map((g) => g.name)).toEqual(["demo-builders", "demo-reviewers", "demo-decisions"]);
+    expect(snapshot.yard.routes).toEqual([
+      { stage: "review", depot: "demo", group: "demo-reviewers" },
+      { stage: "decide", depot: "demo", group: "demo-decisions" },
+    ]);
+    expect(snapshot.yard.crew).toEqual([]);
+    expect(snapshot.yard.peers).toEqual([]);
+    expect(snapshot.yard.beads.map((b) => b.id)).toEqual(["demo-1", "demo-2"]);
+    expect(snapshot.log.beads.map((b) => b.id)).toEqual(["demo-0"]);
+    // demo's events alone: no other depot's, no crew member's, no peer's.
+    expect(snapshot.log.events.map((e) => [e.kind, e.bead])).toEqual([["created", "demo-1"], ["advanced", "demo-1"], ["advanced", "demo-2"], ["closed", "demo-0"]]);
+    // The slots of the served depot, no peer, and the one provider its groups
+    // name, packed to the first tower.
+    expect(snapshot.layout).toEqual({
+      depots: { demo: 0 },
+      flows: { demo: { default: 0 } },
+      stages: { "demo/default": { new: 0, review: 1, decide: 2, merged: 3 } },
+      peers: {},
+      towers: { claude: 0 },
+    });
+    // What the file keeps is the yard's, and quarry's stays in it.
+    expect(recall(file).depots).toEqual({ demo: 0, quarry: 1 });
+    expect(recall(file).peers).toEqual({ quay: 0 });
+
+    // The feed: the yard does what is not demo's, then something that is.
+    const page = await listen(`${s.url}/api/feed?after=${snapshot.log.seq}`);
+    await until(() => y.streams.size === 1);
+    y.push(
+      { seq: 11, at, kind: "created", bead: "quarry-4", data: { depot: "quarry", stage: "new" } },
+      { seq: 12, at, kind: "crew_started", bead: "scout-demo-journal", data: { crew: "scout-demo" } },
+      { seq: 13, at, kind: "crew_status", data: { crew: "scout-quarry" } },
+      { seq: 14, at, kind: "peer_added", data: { peer: "quay" } },
+      { seq: 15, at, kind: "group_set", data: { group: "yard-humans" } },
+      { seq: 16, at, kind: "advanced", bead: "demo-2", data: { from: "decide", to: "merged" } },
+    );
+    // The line is in order: what is not demo's would come before this.
+    expect((await page.next()).data).toMatchObject({ kind: "advanced", bead: "demo-2" });
+    expect(page.messages).toHaveLength(1);
+    sent.push(JSON.stringify(page.messages));
+    page.close();
+
+    // A card: demo's with its note, nothing of quarry's, nor the crew's.
+    const card = await get("/api/bead/demo-1");
+    expect(card.status).toBe(200);
+    expect(card.body.notes).toEqual([{ author: "mckean", at, text: "tallied" }]);
+    for (const id of ["quarry-1", "scout-demo-journal"]) expect((await get(`/api/bead/${id}`)).status, id).toBe(404);
+
+    // The counts are demo's: demo-1 at work, demo-2 waiting.
+    expect((await get("/api/status")).body).toEqual({ working: 1, waiting: 1, taken_at: snapshot.yard.taken_at });
+    expect((await get("/api/badge")).body).toEqual({ schemaVersion: 1, label: "yard", message: "1 working · 1 waiting", color: "brightgreen" });
+
+    const everything = sent.join("\n");
+    for (const mark of MARKS) expect(everything, mark).not.toContain(mark);
+    // The quota command was there to be asked, and was not.
+    expect(asked.quota).toBe(0);
+
+    // The same yard served without the flag answers as before: the whole
+    // yard's groups, crew, default route, peer, quota and numbers, and its
+    // counts.
+    const plain = rooms();
+    const before = await start(plain.of, { depot: ["demo"], quota: plain.quota, memory: plain.memory });
+    const whole = await (await fetch(`${before.url}/api/snapshot`)).json();
+    expect(whole.yard.groups.map((g) => g.name)).toEqual(plain.y.groups.map((g) => g.name));
+    expect(whole.yard.routes.map((r) => r.group)).toContain("yard-humans");
+    expect(whole.yard.crew.map((c) => c.name)).toEqual(["scout-demo", "scout-quarry"]);
+    expect(whole.yard.peers).toEqual(peers);
+    expect(whole.quota).toEqual(allowances);
+    // The yard's own numbers: 5 and 7 are no bead's nor depot's, and pass.
+    expect(whole.log.events.map((e) => e.seq)).toEqual([1, 4, 5, 7, 8, 9]);
+    expect(whole.log.seq).toBe(10);
+    expect(Object.keys(whole.layout.flows)).toEqual(["demo", "quarry"]);
+    expect(await (await fetch(`${before.url}/api/status`)).json()).toMatchObject({ working: 2, waiting: 3 });
+    // Its feed says the quota, which the other's did not.
+    const old = await listen(`${before.url}/api/feed?after=10`);
+    expect((await old.next()).event).toBe("quota");
+    old.close();
+  });
+
+  test("the events it sends have numbers of its own, one more than the last sent, in the window and on the feed", async () => {
+    // demo's first and last events with the yard's others between them.
+    const { y, of, quota, asked } = rooms(EVENTS.slice(0, 4));
+    const s = await start(of, { depot: ["demo"], only: ["depots"], quota, clock: () => 5_000 });
+    const { log } = await (await fetch(`${s.url}/api/snapshot`)).json();
+    // From the run's start time, and not the yard's 1 and 4.
+    const first = 5_000 * PER_MS + 1;
+    expect(log.events.map((e) => [e.seq, e.kind])).toEqual([[first, "created"], [first + 1, "advanced"]]);
+    expect(log.seq).toBe(first + 1);
+
+    // A page that resumes after the first gets the second, and nothing else.
+    const page = await listen(`${s.url}/api/feed?after=${first}`);
+    expect((await page.next()).id).toBe(first + 1);
+    // The yard's others between two of demo's go out with consecutive numbers.
+    y.push(
+      { seq: 5, at, kind: "advanced", bead: "demo-1", data: { from: "review", to: "decide" } },
+      { seq: 6, at, kind: "advanced", bead: "quarry-1", data: { from: "new", to: "done" } },
+      { seq: 7, at, kind: "crew_status", data: { crew: "scout-quarry" } },
+      { seq: 8, at, kind: "advanced", bead: "demo-1", data: { from: "decide", to: "merged" } },
+    );
+    expect((await page.take(2)).map((m) => [m.id, m.data.seq, m.data.data.to])).toEqual([
+      [first + 2, first + 2, "decide"],
+      [first + 3, first + 3, "merged"],
+    ]);
+    // Sent twice, the same number: a snapshot after the feed has them as the feed did.
+    const again = await (await fetch(`${s.url}/api/snapshot`)).json();
+    expect(again.log.events.map((e) => e.seq)).toEqual([first, first + 1, first + 2, first + 3]);
+    expect(again.log.seq).toBe(first + 3);
+    // A page that was sent the first two and is then told the rest.
+    const next = await listen(`${s.url}/api/feed?after=${first + 1}`);
+    expect((await next.take(2)).map((m) => m.id)).toEqual([first + 2, first + 3]);
+    // No quota message, and nobody was asked.
+    expect([...page.messages, ...next.messages].every((m) => m.event === "message")).toBe(true);
+    expect(asked.quota).toBe(0);
+    page.close();
+    next.close();
+  });
+
+  test("a page that holds an id of an earlier run is followed from the head, and has what it missed at its next snapshot", async () => {
+    const moment = (seq) => new Date(Date.UTC(2099, 0, 1, 0, 0, seq)).toISOString();
+    const happen = (seq, kind, bead, data) => ({ seq, at: moment(seq), kind, bead, data });
+    const { y, of } = rooms([
+      happen(1, "created", "demo-1", { depot: "demo", stage: "new" }),
+      happen(2, "advanced", "quarry-1", { from: "new", to: "done" }),
+      happen(3, "advanced", "demo-1", { from: "new", to: "review" }),
+    ]);
+    // demo-2 is not made yet.
+    y.open = y.open.filter((b) => b.id !== "demo-2");
+    const demo1 = y.open.find((b) => b.id === "demo-1");
+
+    // The page, as src/main.ts has it: a Player over the snapshot's window;
+    // the feed's events appended to it; and when an event outgrows its
+    // picture, a snapshot in place of the one it has, with the events the feed
+    // said after that one (adopt).
+    const opened = (body) => new Player(body.yard, body.log, Date.parse(body.yard.taken_at));
+    const adopt = (before, body) => {
+      const player = opened(body);
+      for (const e of before.after(player.seq)) player.append(e);
+      player.follow();
+      return player;
+    };
+    const hear = (player, message) => {
+      const took = player.append(message.data);
+      player.advance(0);
+      return took;
+    };
+    const ats = (player) => player.after(-1).map((e) => e.at);
+    const stage = (player, id) => player.state.beads.find((b) => b.id === id)?.stage;
+
+    // The first run: the page has a snapshot, and one event from the feed.
+    const t0 = Date.now();
+    const first = await start(of, { depot: ["demo"], only: ["depots"], clock: () => t0 });
+    let player = opened(await (await fetch(`${first.url}/api/snapshot`)).json());
+    player.follow();
+    expect(ats(player)).toEqual([moment(1), moment(3)]);
+    expect(stage(player, "demo-1")).toBe("review");
+    const before = await listen(`${first.url}/api/feed?after=${player.seq}`);
+    await until(() => y.streams.size === 1);
+    y.push(happen(4, "noted", "demo-1"));
+    const held = await before.next();
+    expect(hear(player, held)).toBe(true);
+    before.close();
+    await first.stop();
+    await until(() => y.streams.size === 0);
+
+    // The script is down. demo-1 goes on to decide, which no feed says, and
+    // quarry's bead moves.
+    demo1.stage = "decide";
+    y.push(happen(5, "advanced", "demo-1", { from: "review", to: "decide" }), happen(6, "advanced", "quarry-1", { from: "new", to: "done" }));
+
+    // The script is back, a minute later. The browser comes back with the last
+    // id it was sent, which this run never gave.
+    const second = await start(of, { depot: ["demo"], only: ["depots"], clock: () => t0 + 60_000 });
+    const back = await listen(`${second.url}/api/feed?after=${player.seq}`, { "last-event-id": String(held.id) });
+    await until(() => y.streams.size === 1);
+    // demo-2 is made after the head.
+    y.open.push({ id: "demo-2", title: "demo-2 title", type: "task", stage: "new", status: "open", depot: "demo", priority: 2 });
+    y.push(happen(7, "created", "demo-2", { depot: "demo", stage: "new" }));
+    const made = await back.next();
+    // Its number is above any the page holds, so the page takes it; none of
+    // what the page holds comes again, and 5, the move the feed was not there
+    // for, is not said.
+    expect(made.id).toBeGreaterThan(held.id);
+    expect(hear(player, made)).toBe(true);
+    expect(back.messages).toHaveLength(1);
+    expect(ats(player)).toEqual([moment(1), moment(3), moment(4), moment(7)]);
+    // Its picture is as the earlier run left it, and the event outgrows it.
+    expect(stage(player, "demo-1")).toBe("review");
+    expect(outgrown(made.data, player.world)).toBe(true);
+
+    // Its next snapshot has what the feed did not say, and every event once.
+    // 7 went out first on the feed, so it has the lowest number of the window:
+    // the page reads where it goes on from by the window's last event.
+    const body = await (await fetch(`${second.url}/api/snapshot`)).json();
+    expect(body.log.events.map((e) => e.at)).toEqual([moment(1), moment(3), moment(4), moment(5), moment(7)]);
+    expect(body.log.seq).toBe(made.id);
+    player = adopt(player, body);
+    expect(ats(player)).toEqual([moment(1), moment(3), moment(4), moment(5), moment(7)]);
+    expect(stage(player, "demo-1")).toBe("decide");
+    expect(stage(player, "demo-2")).toBe("new");
+    // And the feed goes on from there: the next event is taken, once.
+    y.push(happen(8, "noted", "demo-1"));
+    const noted = await back.next();
+    expect(hear(player, noted)).toBe(true);
+    expect(hear(player, noted)).toBe(false);
+    expect(ats(player)).toEqual([moment(1), moment(3), moment(4), moment(5), moment(7), moment(8)]);
+    expect(back.messages).toHaveLength(2);
+    back.close();
+  });
+
+  test("with no depot named it serves none: it does not fall back to the whole yard", async () => {
+    const { of } = rooms();
+    const s = await start(of, { only: ["depots"] });
+    const { yard, log } = await (await fetch(`${s.url}/api/snapshot`)).json();
+    expect(yard).toMatchObject({ depots: [], flows: [], routes: [], groups: [], crew: [], peers: [], beads: [], edges: [] });
+    expect(log).toMatchObject({ beads: [], events: [] });
+    expect((await fetch(`${s.url}/api/bead/demo-1`)).status).toBe(404);
+    expect(await (await fetch(`${s.url}/api/status`)).json()).toMatchObject({ working: 0, waiting: 0 });
   });
 });
 

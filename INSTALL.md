@@ -64,7 +64,12 @@ a nameless wagon has no card. `--depot <name>` serves those depots alone:
 a depot not named is not in the snapshot, not in the feed and answers no
 card (repeatable, or apart with commas; a name that is no depot of the
 yard is no error, the yard may add it later; with none named, every depot
-shows).
+shows). `--only depots` goes with `--depot` and keeps the script to those
+depots: of the rest of the yard, the groups no served depot's routes or
+stages name, the default routes, the crew, the peers, the quota and the
+events of no depot are not sent, `/api/status` and `/api/badge` count the
+served depots alone, and the events carry numbers of the script's own, not
+the yard's.
 `AIQUOKKA=/path/to/aiquokka` names the quota binary.
 
 ## A phone or another device
