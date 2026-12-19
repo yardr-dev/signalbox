@@ -3,6 +3,15 @@
 # bead lands only when it exits 0. yardr reads this file from the base branch
 # (main), so an edit here counts once it has landed there.
 set -e
+if [ -z "$YARDR_COMPUTE_HELD" ]; then
+    # An older yardr may print root help and succeed for an unknown command.
+    if yardr compute --help 2>&1 | grep '^  yardr compute ' >/dev/null; then
+        set -- --why signalbox-gate -- sh "$0" "$@"
+        if [ -n "$YARDR_LANDING" ]; then set -- --class landing "$@"; fi
+        exec yardr compute "$@"
+    fi
+    echo "test: yardr compute unavailable, running without a ticket" >&2
+fi
 # From the lockfile, so this builds what a clean checkout builds.
 npm ci
 # Types, tests, build: the scripts a bead keeps in package.json.

@@ -34,7 +34,8 @@ only reporting it. `<base>` below is the depot's base (`yardr depot list`).
    you doubt.
    Run a build or test run that takes longer than a few seconds
    as `yardr compute -- <command>`, so it waits for a ticket beside the
-   other sessions' builds. Do not run the whole suite as a matter of course:
+   other sessions' builds; the depot's gate takes its own. Do not run the
+   whole suite as a matter of course:
    the bead is tested once more where it lands, on exactly what lands. The
    builder's note ends with a test line (the command, the commit, the result).
    When it names the commit you were handed and you
