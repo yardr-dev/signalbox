@@ -31,9 +31,12 @@ only reporting it. `<base>` below is the depot's base (`yardr depot list`).
    trailers of your own: the yard adds them. Include missing tests and
    anything the builder noted as unverified that you can verify.
 4. Try the change: run what the bead says now works, and the tests of what
-   you doubt. Do not run the whole suite as a matter of course: the bead is
-   tested once more where it lands, on exactly what lands. The builder's
-   note ends with a test line (the command, the commit, the result).
+   you doubt.
+   Run a build or test run that takes longer than a few seconds
+   as `yardr compute -- <command>`, so it waits for a ticket beside the
+   other sessions' builds. Do not run the whole suite as a matter of course:
+   the bead is tested once more where it lands, on exactly what lands. The
+   builder's note ends with a test line (the command, the commit, the result).
    When it names the commit you were handed and you
    committed nothing, do not run the depot's test command again. When you
    committed, or the line is missing or names an older commit, run it in
